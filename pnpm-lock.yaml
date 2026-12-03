@@ -46,7 +46,7 @@ packages:
     resolution: {integrity: sha512-ZWuREJ7APkrUh2XOuREdVrZBPH7VNvOdz4DWlj1NVslwNi0atCk9cxiRtQ5yJpBTY9mZDQ5XwNeelQBlW64Yjg==}
 
   '@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@c89ceca':
-    resolution: {tarball: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c89ceca}
+    resolution: {integrity: sha512-K02cIBHTon4FInRbdOzKwnVopfKcsSCiSAG8F+3wZOiN/b4Y2Efj4H9E/49ZeEZoZayOSEDAFYxXudr3Bw+urw==, tarball: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c89ceca}
     version: 0.0.0
     peerDependencies:
       effect: ^4.1.4

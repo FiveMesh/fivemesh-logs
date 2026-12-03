@@ -1,4 +1,7 @@
 packages:
   - "."
+minimumReleaseAgeExclude:
+  # This commit-pinned Effect UI preview has no npm publication timestamp.
+  - "@effect/ui@0.0.0"
 allowBuilds:
   esbuild: true
