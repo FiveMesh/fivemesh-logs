@@ -5,8 +5,8 @@ server. Authorized staff open it with a command, search the same source
 connected in FiveMesh, inspect player identifiers and structured event data,
 and load older results by scrolling.
 
-The resource requires `fivemesh-sdk` 0.1.5 or newer. All FiveMesh API calls
-happen in the SDK's server runtime.
+The viewer uses `fivemesh-sdk` for all FiveMesh API calls. Server API Key
+setup requires SDK 0.1.6 or newer.
 
 ## Preview
 
@@ -31,16 +31,20 @@ inside nested objects and arrays and loads a preview when staff select **Load im
 
 ## Install
 
-Build both resources and keep their resource folder names as `fivemesh-sdk` and
-`fivemesh-logs`.
+1. Download the `fivemesh-logs-v*.zip` asset from the
+   [latest FiveMesh Logs release](https://github.com/FiveMesh/fivemesh-logs/releases/latest).
+   Extract the `fivemesh-logs` folder into your FiveM server's `resources` directory.
+2. If you need to install or update the SDK, download `fivemesh-sdk-v*.zip` from the
+   [latest FiveMesh SDK release](https://github.com/FiveMesh/sdk/releases/latest).
+   Extract the `fivemesh-sdk` folder into the same `resources` directory.
+3. In the FiveMesh dashboard, open **Servers** and select your server. Under
+   **Server API Key**, select **Generate API key** if you haven't set one up yet.
+   If the SDK already uses a Server API Key for this server, reuse it. The key
+   identifies the server and covers the SDK's in-game services, including CDN
+   uploads, Logs ingestion, and Logs queries.
 
-```sh
-pnpm install
-pnpm build
-```
-
-Generate a Server API Key from this Server's page, then configure the SDK and
-staff permission before starting the resources:
+Set the key in `server.cfg` before starting the SDK. Grant viewer access to your
+staff and start the SDK before the viewer.
 
 ```cfg
 set FIVEMESH_API_KEY "fm_server_..."
@@ -51,28 +55,7 @@ ensure fivemesh-sdk
 ensure fivemesh-logs
 ```
 
-A Server API Key already names its Server. If you use a global Developer API
-Key instead, configure its legacy Cfx.re Logs address explicitly:
-
-```cfg
-set FIVEMESH_SERVER_ID "your-cfx-server-id"
-```
-
-The SDK checks the key on start and logs the organization, bound server and
-permissions to the server console.
-
-Staff with the ACE permission can run:
-
-```txt
-/fmlogs
-```
-
-Existing installations using separate Developer keys remain supported:
-
-```cfg
-set FIVEMESH_LOGS_API_KEY "fm_live_logs_write_key"
-set FIVEMESH_LOGS_QUERY_API_KEY "fm_live_logs_read_key"
-```
+Staff with the ACE permission can open the viewer with `/fmlogs`.
 
 ## Configuration
 
@@ -90,6 +73,26 @@ add_principal identifier.discord:123456789012345678 group.logs_staff
 add_ace group.logs_staff fivemesh.logs.view allow
 ```
 
+## Advanced configuration
+
+### Developer API Keys
+
+A Developer API Key used by the viewer needs `logs:read`. If the SDK also
+uses the key to ingest Logs, grant it `logs:write` as well. A server-specific
+Developer key already identifies its server. A global Developer key requires
+`FIVEMESH_SERVER_ID` set to the server's cfx.re join code.
+
+```cfg
+set FIVEMESH_API_KEY "fm_live_..."
+# Global Developer keys also need the server's cfx.re join code.
+# set FIVEMESH_SERVER_ID "YOUR_CFX_JOIN_CODE"
+```
+
+For split credentials, the SDK accepts `FIVEMESH_LOGS_API_KEY` for ingestion
+and `FIVEMESH_LOGS_QUERY_API_KEY` for queries. These settings override the
+general key for their respective calls. Remove the overrides when migrating to
+a single Server API Key.
+
 ## Security model
 
 - The resource has a hard dependency on `fivemesh-sdk`.
@@ -106,6 +109,7 @@ Grant the ACE permission only to staff who are authorized to view those values.
 ## Development
 
 ```sh
+pnpm install
 pnpm type-check
 pnpm test
 pnpm build
