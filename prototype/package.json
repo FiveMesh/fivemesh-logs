@@ -1,0 +1,21 @@
+{
+  "name": "fivemesh-logs-viewer-prototype",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "build:nui": "vite build --mode nui",
+    "check": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@c89ceca",
+    "effect": "4.1.7"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.4",
+    "typescript": "5.8.3",
+    "vite": "7.1.3"
+  }
+}
