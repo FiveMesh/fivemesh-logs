@@ -7,6 +7,13 @@ settings:
 importers:
 
   .:
+    dependencies:
+      '@effect/ui':
+        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c89ceca
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c89ceca(effect@4.1.7)
+      effect:
+        specifier: 4.1.7
+        version: 4.1.7
     devDependencies:
       '@citizenfx/client':
         specifier: 2.0.7290-1
@@ -20,31 +27,15 @@ importers:
       esbuild:
         specifier: ^0.25.5
         version: 0.25.12
-      typescript:
-        specifier: ^5.8.3
-        version: 5.9.3
-
-  prototype:
-    dependencies:
-      '@effect/ui':
-        specifier: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c89ceca
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c89ceca(effect@4.1.7)
-      effect:
-        specifier: 4.1.7
-        version: 4.1.7
-    devDependencies:
-      '@types/node':
-        specifier: 20.19.4
-        version: 20.19.4
       playwright:
         specifier: 1.58.2
         version: 1.58.2
       typescript:
-        specifier: 5.8.3
-        version: 5.8.3
+        specifier: ^5.8.3
+        version: 5.9.3
       vite:
         specifier: 7.1.3
-        version: 7.1.3(@types/node@20.19.4)
+        version: 7.1.3(@types/node@20.19.43)
 
 packages:
 
@@ -55,7 +46,7 @@ packages:
     resolution: {integrity: sha512-ZWuREJ7APkrUh2XOuREdVrZBPH7VNvOdz4DWlj1NVslwNi0atCk9cxiRtQ5yJpBTY9mZDQ5XwNeelQBlW64Yjg==}
 
   '@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@c89ceca':
-    resolution: {integrity: sha512-K02cIBHTon4FInRbdOzKwnVopfKcsSCiSAG8F+3wZOiN/b4Y2Efj4H9E/49ZeEZoZayOSEDAFYxXudr3Bw+urw==, tarball: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c89ceca}
+    resolution: {tarball: https://pkg.pr.new/Effect-TS/ui/@effect/ui@c89ceca}
     version: 0.0.0
     peerDependencies:
       effect: ^4.1.4
@@ -364,9 +355,6 @@ packages:
   '@types/estree@1.0.9':
     resolution: {integrity: sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==}
 
-  '@types/node@20.19.4':
-    resolution: {integrity: sha512-OP+We5WV8Xnbuvw0zC2m4qfB/BJvjyCwtNjhHdJxV1639SGSKrLmJkc3fMnp2Qy8nJyHp8RO6umxELN/dS1/EA==}
-
   '@types/node@20.19.43':
     resolution: {integrity: sha512-6oYBAi5ikg4Pl+kGsoYtawUMBT2zZMCvPNF7pVLnHZfd1zf38DRiWn/gT01RYCdUqkv7Fhr+C9ot4/tb+2sVvA==}
 
@@ -435,11 +423,6 @@ packages:
   tinyglobby@0.2.17:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
     engines: {node: '>=12.0.0'}
-
-  typescript@5.8.3:
-    resolution: {integrity: sha512-p1diW6TqL9L07nNxvRMM7hMMw4c5XOo/1ibL4aAIGmSAt9slTE1Xgw5KWuof2uTOvCg9BY7ZRi+GaF+7sfgPeQ==}
-    engines: {node: '>=14.17'}
-    hasBin: true
 
   typescript@5.9.3:
     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
@@ -657,10 +640,6 @@ snapshots:
 
   '@types/estree@1.0.9': {}
 
-  '@types/node@20.19.4':
-    dependencies:
-      undici-types: 6.21.0
-
   '@types/node@20.19.43':
     dependencies:
       undici-types: 6.21.0
@@ -765,13 +744,11 @@ snapshots:
       fdir: 6.5.0(picomatch@4.0.5)
       picomatch: 4.0.5
 
-  typescript@5.8.3: {}
-
   typescript@5.9.3: {}
 
   undici-types@6.21.0: {}
 
-  vite@7.1.3(@types/node@20.19.4):
+  vite@7.1.3(@types/node@20.19.43):
     dependencies:
       esbuild: 0.25.12
       fdir: 6.5.0(picomatch@4.0.5)
@@ -780,5 +757,5 @@ snapshots:
       rollup: 4.62.4
       tinyglobby: 0.2.17
     optionalDependencies:
-      '@types/node': 20.19.4
+      '@types/node': 20.19.43
       fsevents: 2.3.3

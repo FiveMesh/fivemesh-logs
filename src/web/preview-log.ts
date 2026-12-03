@@ -1,4 +1,4 @@
-import type { LogsEvent, LogsLevel } from "../../src/shared/types";
+import type { LogsEvent, LogsLevel } from "../shared/types";
 
 export const DEFAULT_LOOKBACK_MINUTES = 60;
 

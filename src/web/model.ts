@@ -1,4 +1,4 @@
-import type { LogsQueryResult } from "../../src/shared/types";
+import type { LogsQueryResult } from "../shared/types";
 import type { PreviewQuery } from "./advanced-query.ts";
 import {
   commitEntry,

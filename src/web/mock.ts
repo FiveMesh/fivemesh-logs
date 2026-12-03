@@ -2,7 +2,7 @@ import type {
   LogsQueryFailure,
   LogsQuerySuccess,
   ViewerOpenMessage,
-} from "../../src/shared/types";
+} from "../shared/types";
 import { matchesQuery } from "./advanced-query.ts";
 import { newestFirst, type PreviewLog } from "./preview-log.ts";
 import type { Transport } from "./transport.ts";

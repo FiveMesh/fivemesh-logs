@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "tests"]
+  "include": ["src/web/**/*.ts", "tests/viewer-model.test.ts"]
 }

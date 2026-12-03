@@ -1,7 +1,4 @@
-import type {
-  LogsIdentifierFilter,
-  ViewerQueryInput,
-} from "../../src/shared/types";
+import type { LogsIdentifierFilter, ViewerQueryInput } from "../shared/types";
 import { displayLevel, playerName, type PreviewLog } from "./preview-log.ts";
 
 export const fields = [

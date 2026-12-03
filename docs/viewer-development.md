@@ -4,7 +4,7 @@ From the `fivemesh-logs` directory, run the following with Node 22 or newer.
 
 ```powershell
 pnpm install --frozen-lockfile
-pnpm --filter fivemesh-logs-viewer-prototype dev --port 5178 --strictPort
+pnpm dev --port 5178 --strictPort
 ```
 
 Open the [local preview](http://127.0.0.1:5178/). Effect UI runs the Viewer in a centered, FiveM-style window with simulated events.
@@ -31,10 +31,10 @@ The installed bridge queries cloud logs and returns the event details with each 
 ```powershell
 pnpm type-check
 pnpm test
-pnpm --filter fivemesh-logs-viewer-prototype build
-pnpm --filter fivemesh-logs-viewer-prototype test:browser
-pnpm --filter fivemesh-logs-viewer-prototype build:nui
-pnpm --filter fivemesh-logs-viewer-prototype test:nui
+pnpm build:preview
+pnpm test:browser
+pnpm build
+pnpm test:nui
 ```
 
 Both browser checks run on loopback with synthetic events. They cover search, scrolling, event details, and Settings persistence. The FiveM build check also validates callback bodies with the existing server validator. The checks use locally installed Chrome by default. Set `CHROMIUM_CHANNEL=msedge` to use Edge or `PREVIEW_SCREENSHOTS` to save screenshots in an existing directory.

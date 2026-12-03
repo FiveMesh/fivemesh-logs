@@ -2,7 +2,7 @@ import type {
   LogsQueryResult,
   ViewerCloseMessage,
   ViewerOpenMessage,
-} from "../../src/shared/types";
+} from "../shared/types";
 import type { PreviewQuery } from "./advanced-query.ts";
 import type { Message, Work } from "./model.ts";
 import { observeImagePreviews } from "./image-preview.ts";

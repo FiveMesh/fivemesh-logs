@@ -1,5 +1,4 @@
 packages:
   - "."
-  - "prototype"
 allowBuilds:
   esbuild: true

@@ -111,8 +111,8 @@ pnpm test
 pnpm build
 ```
 
-Run `pnpm --filter fivemesh-logs-viewer-prototype dev` for the local browser preview
-with synthetic data. See the [viewer development guide](prototype/README.md) for
+Run `pnpm dev` for the local browser preview with synthetic data.
+See the [viewer development guide](docs/viewer-development.md) for
 browser checks and screenshot capture.
 
 ## License

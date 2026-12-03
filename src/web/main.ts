@@ -1,6 +1,6 @@
 import { mount } from "./effect-viewer.ts";
 import type { Transport } from "./transport.ts";
-import logo from "../../src/web/white_fivemesh.svg";
+import logo from "./white_fivemesh.svg";
 import "./style.css";
 
 const container = document.getElementById("app")!;

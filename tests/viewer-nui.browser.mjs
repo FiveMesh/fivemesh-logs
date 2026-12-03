@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { preview } from "vite";
-import { validateViewerQuery } from "../../src/server/query-validation.ts";
+import { validateViewerQuery } from "../src/server/query-validation.ts";
 
 const server = await preview({
   mode: "nui",
@@ -12,7 +12,7 @@ const server = await preview({
 const url = `http://127.0.0.1:${server.httpServer.address().port}/`;
 const evidence = "https://evidence.example/inspection.png";
 const evidenceImage = await readFile(
-  new URL("../src/fivemesh-mark.png", import.meta.url),
+  new URL("../src/web/fivemesh-mark.png", import.meta.url),
 );
 const startedAt = Date.now() - 10_000;
 const identifiers = {

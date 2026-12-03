@@ -1,5 +1,5 @@
 import { View } from "@effect/ui";
-import { extractImageUrls } from "../../src/web/image-urls.ts";
+import { extractImageUrls } from "./image-urls.ts";
 import { highlightSql } from "./advanced-query.ts";
 import type { Html } from "@effect/ui/html";
 import {

@@ -1,5 +1,5 @@
-@import "../../src/web/fonts/geist.css";
-@import "../../src/web/fonts/geist-mono.css";
+@import "./fonts/geist.css";
+@import "./fonts/geist-mono.css";
 
 :root {
   /* FiveM's Chromium paints an opaque canvas for a dark document color scheme. */

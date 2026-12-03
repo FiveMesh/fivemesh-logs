@@ -2,7 +2,7 @@ import type {
   LogsLevel,
   LogsQueryResult,
   ViewerQueryInput,
-} from "../../src/shared/types";
+} from "../shared/types";
 import {
   matchesQuery,
   type Expression,

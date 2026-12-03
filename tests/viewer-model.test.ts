@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { LogsQueryResult, LogsQuerySuccess } from "../../src/shared/types";
-import { matchesQuery, parseCondition } from "../src/advanced-query.ts";
-import { initial, update, type Model } from "../src/model.ts";
-import { defaultPreferences } from "../src/preferences.ts";
-import type { PreviewLog } from "../src/preview-log.ts";
+import type { LogsQueryResult, LogsQuerySuccess } from "../src/shared/types";
+import { matchesQuery, parseCondition } from "../src/web/advanced-query.ts";
+import { initial, update, type Model } from "../src/web/model.ts";
+import { defaultPreferences } from "../src/web/preferences.ts";
+import type { PreviewLog } from "../src/web/preview-log.ts";
 
 const at = Date.parse("2026-12-02T12:00:00Z");
 const open = (model: Model) => update(model, { _tag: "Opened", at });
