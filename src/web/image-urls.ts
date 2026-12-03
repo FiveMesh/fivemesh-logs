@@ -119,10 +119,7 @@ function isPrivateHostname(value: string): boolean {
   }
 
   const octets = hostname.split(".");
-  if (
-    octets.length !== 4 ||
-    octets.some((octet) => !/^\d{1,3}$/.test(octet))
-  ) {
+  if (octets.length !== 4 || octets.some((octet) => !/^\d{1,3}$/.test(octet))) {
     return false;
   }
 

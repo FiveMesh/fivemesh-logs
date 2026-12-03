@@ -1,14 +1,15 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
-import { resolve } from "node:path";
 
-export default defineConfig({
-  root: resolve(import.meta.dirname, "src/web"),
+export default defineConfig(({ mode }) => ({
+  root: fileURLToPath(new URL("./src/web", import.meta.url)),
   base: "./",
-  plugins: [react()],
   build: {
-    outDir: resolve(import.meta.dirname, "dist/web"),
+    target: "es2022",
+    outDir: fileURLToPath(
+      new URL(mode === "nui" ? "./dist/web" : "./.preview", import.meta.url),
+    ),
     emptyOutDir: true,
-    sourcemap: false,
   },
-});
+  optimizeDeps: { include: ["@effect/ui", "@effect/ui/html", "effect"] },
+}));
