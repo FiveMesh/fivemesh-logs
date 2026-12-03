@@ -50,31 +50,16 @@ jobs:
             --jq '.[] | select(.draft == true and ((.body // "") | contains("<!-- fivemesh-logs-draft-release -->"))) | .id' \
             | head -n 1 || true)"
 
+          draft_tag=""
           if [[ -n "${draft_id}" ]]; then
-            tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/${draft_id}" --jq '.tag_name')"
-          else
-            latest_tag="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')"
-
-            if [[ -n "${latest_tag}" ]]; then
-              base_version="${latest_tag#v}"
-            else
-              base_version="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
-            fi
-
-            next_version="$(node -e '
-              const version = process.argv[1];
-              const match = version.match(/^(\d+)\.(\d+)\.(\d+)(?:-.+)?$/);
-              if (!match) {
-                throw new Error(`Cannot auto-increment non-semver version: ${version}`);
-              }
-              const [, major, minor, patch] = match;
-              console.log(`${major}.${minor}.${Number(patch) + 1}`);
-            ' "${base_version}")"
-
-            tag="v${next_version}"
+            draft_tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/${draft_id}" --jq '.tag_name')"
           fi
-
-          version="${tag#v}"
+          latest_tag="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')"
+          version="$(node scripts/release-version.mjs "${latest_tag}" "${draft_tag}")"
+          tag="v${version}"
+          if [[ "${draft_tag}" != "${tag}" ]]; then
+            draft_id=""
+          fi
 
           {
             echo "draft_id=${draft_id}"

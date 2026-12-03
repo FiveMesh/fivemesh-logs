@@ -6,6 +6,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "build:nui": "vite build --mode nui",
+    "build:resource": "vite build --mode nui --outDir ../dist/web --emptyOutDir",
     "check": "tsc --noEmit",
     "test": "node --test tests/*.test.ts",
     "test:browser": "node tests/browser.mjs",

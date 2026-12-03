@@ -2,12 +2,24 @@ export type PageName = "logs" | "settings";
 export const columns = [
   { id: "time", label: "Time", description: "When the event occurred" },
   { id: "level", label: "Level", description: "Event severity" },
-  { id: "event", label: "Event", description: "Event name, such as player.join" },
-  { id: "resource", label: "Resource", description: "FiveM resource that emitted the log" },
-  { id: "player", label: "Player", description: "Source player and, when present, target player" },
+  {
+    id: "event",
+    label: "Event",
+    description: "Event name, such as player.join",
+  },
+  {
+    id: "resource",
+    label: "Resource",
+    description: "FiveM resource that emitted the log",
+  },
+  {
+    id: "player",
+    label: "Player",
+    description: "Source player and, when present, target player",
+  },
   { id: "message", label: "Message", description: "Human-readable log text" },
 ] as const;
-export type Column = typeof columns[number]["id"];
+export type Column = (typeof columns)[number]["id"];
 export const layouts = ["Compact", "Spacious"] as const;
 export const windowSizes = {
   default: { label: "Default", width: 1200, height: 700 },
@@ -16,14 +28,16 @@ export const windowSizes = {
 } as const;
 export type WindowSize = keyof typeof windowSizes;
 export type Preferences = {
-  layout: typeof layouts[number];
+  layout: (typeof layouts)[number];
   windowSize: WindowSize;
   columns: Column[];
 };
 
 const storageKey = "fivemesh.logs.preview.settings";
 export const defaultPreferences: Preferences = {
-  layout: "Spacious", windowSize: "default", columns: ["time", "level", "message"],
+  layout: "Spacious",
+  windowSize: "default",
+  columns: ["time", "level", "message"],
 };
 
 export function isWindowSize(value: unknown): value is WindowSize {
@@ -32,14 +46,22 @@ export function isWindowSize(value: unknown): value is WindowSize {
 
 export function readPreferences(): Preferences {
   try {
-    const saved: Partial<Preferences> | null = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+    const saved: Partial<Preferences> | null = JSON.parse(
+      localStorage.getItem(storageKey) ?? "null",
+    );
     if (!saved) return defaultPreferences;
     const savedColumns = saved.columns;
     const visible = Array.isArray(savedColumns)
-      ? columns.filter(({ id }) => savedColumns.includes(id)).map(({ id }) => id) : [];
+      ? columns
+          .filter(({ id }) => savedColumns.includes(id))
+          .map(({ id }) => id)
+      : [];
     return {
-      layout: saved.layout === "Compact" ? "Compact" : defaultPreferences.layout,
-      windowSize: isWindowSize(saved.windowSize) ? saved.windowSize : defaultPreferences.windowSize,
+      layout:
+        saved.layout === "Compact" ? "Compact" : defaultPreferences.layout,
+      windowSize: isWindowSize(saved.windowSize)
+        ? saved.windowSize
+        : defaultPreferences.windowSize,
       columns: visible.length ? visible : defaultPreferences.columns,
     };
   } catch {

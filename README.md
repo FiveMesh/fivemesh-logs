@@ -3,7 +3,7 @@
 FiveMesh Logs is an in-game staff viewer for logs produced by your FiveM
 server. Authorized staff open it with a command, search the same source
 connected in FiveMesh, inspect player identifiers and structured event data,
-and paginate through the newest results.
+and load older results by scrolling.
 
 The resource requires `fivemesh-sdk` 0.1.5 or newer. All FiveMesh API calls
 happen in the SDK's server runtime.
@@ -17,17 +17,17 @@ preview environment.
 
 [![FiveMesh Logs event explorer with event details](docs/images/logs-explorer.png)](docs/images/logs-explorer.png)
 
-Filter logs by time range, level, message, event type, resource, player handle,
-or an exact player identifier. Selecting an event opens its timing, resource,
-player and target-player context without leaving the game.
+Logs Explorer opens to the last hour. Search with free text, stacked filters,
+or SQL-style conditions. Selecting an event opens its timing, resource,
+player and target-player context without leaving the game. Settings apply
+immediately and let you change the window size, row density, and visible columns.
 
 ### Structured data and image evidence
 
-[![FiveMesh Logs structured data and detected image previews](docs/images/logs-structured-data.png)](docs/images/logs-structured-data.png)
+[![FiveMesh Logs event details with structured data](docs/images/logs-structured-data.png)](docs/images/logs-structured-data.png)
 
-Structured event data stays readable as JSON. Safe image URLs are detected
-inside nested objects and arrays, displayed as thumbnails, and can be enlarged
-inside the viewer.
+Structured event data stays readable as JSON. The viewer identifies image URLs
+inside nested objects and arrays and loads a preview when staff select **Load image**.
 
 ## Install
 
@@ -111,9 +111,9 @@ pnpm test
 pnpm build
 ```
 
-The NUI includes sample data for layout development. Run Vite in development,
-or append `?preview=1` when opening a production preview build. Preview mode is
-never enabled by default inside FiveM.
+Run `pnpm --filter fivemesh-logs-viewer-prototype dev` for the local browser preview
+with synthetic data. See the [viewer development guide](prototype/README.md) for
+browser checks and screenshot capture.
 
 ## License
 

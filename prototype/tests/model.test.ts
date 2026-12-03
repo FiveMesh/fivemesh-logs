@@ -8,21 +8,48 @@ import type { PreviewLog } from "../src/preview-log.ts";
 
 const at = Date.parse("2026-12-02T12:00:00Z");
 const open = (model: Model) => update(model, { _tag: "Opened", at });
-const event = (event_id: string, origin: "local" | "cloud", offset: number): PreviewLog => ({
-  event_id, origin, level: "info", event_type: "demo.event", occurred_at: new Date(at + offset).toISOString(),
-  message: event_id, resource: null, server_id: "demo-server", ingested_at: new Date(at).toISOString(),
-  player_id: null, target_player_id: null,
-  player_identifiers: null, target_player_identifiers: null, trace_id: null, environment: null, data: null,
+const event = (
+  event_id: string,
+  origin: "local" | "cloud",
+  offset: number,
+): PreviewLog => ({
+  event_id,
+  origin,
+  level: "info",
+  event_type: "demo.event",
+  occurred_at: new Date(at + offset).toISOString(),
+  message: event_id,
+  resource: null,
+  server_id: "demo-server",
+  ingested_at: new Date(at).toISOString(),
+  player_id: null,
+  target_player_id: null,
+  player_identifiers: null,
+  target_player_identifiers: null,
+  trace_id: null,
+  environment: null,
+  data: null,
 });
-const reply = (events: PreviewLog[], nextCursor: string | null = null): LogsQuerySuccess => ({
-  success: true, events, pagination: { hasMore: nextCursor !== null, nextCursor },
-  range: { from: new Date(at - 10_000).toISOString(), to: new Date(at).toISOString() },
+const reply = (
+  events: PreviewLog[],
+  nextCursor: string | null = null,
+): LogsQuerySuccess => ({
+  success: true,
+  events,
+  pagination: { hasMore: nextCursor !== null, nextCursor },
+  range: {
+    from: new Date(at - 10_000).toISOString(),
+    to: new Date(at).toISOString(),
+  },
 });
 const recent = event("event-recent", "local", 0);
 const older = event("event-older", "local", -2000);
 const historical = event("event-historical", "cloud", -1000);
-const finish = (model: Model, result: LogsQueryResult | null, key = model.work!.job!.key) =>
-  update(model, { _tag: "Finished", key, result, at });
+const finish = (
+  model: Model,
+  result: LogsQueryResult | null,
+  key = model.work!.job!.key,
+) => update(model, { _tag: "Finished", key, result, at });
 
 test("scroll loads one cursor at a time and appends mixed-source rows without duplicates", () => {
   const first = finish(open(initial), reply([recent, historical], "older"));
@@ -42,19 +69,27 @@ test("scroll loads one cursor at a time and appends mixed-source rows without du
 test("a failed append retains rows and retries the same continuation", () => {
   const first = finish(open(initial), reply([recent, historical], "older"));
   const appending = update(first, { _tag: "LoadMore", at });
-  const failed = finish(appending, { success: false, error: { code: "UNAVAILABLE", message: "Unavailable" } });
+  const failed = finish(appending, {
+    success: false,
+    error: { code: "UNAVAILABLE", message: "Unavailable" },
+  });
   assert.deepEqual(failed.search.rows, [recent, historical]);
   assert.equal(update(failed, { _tag: "LoadMore", at }), failed);
   const retry = update(failed, { _tag: "Retry", at });
   assert.equal(retry.work?.job?.kind, "append");
-  if (retry.work?.job?.kind === "append") assert.equal(retry.work.job.input.cursor, "older");
+  if (retry.work?.job?.kind === "append")
+    assert.equal(retry.work.job.input.cursor, "older");
 });
 
 test("a fresh search and a new session ignore stale append replies", () => {
   const first = finish(open(initial), reply([recent], "older"));
   const appending = update(first, { _tag: "LoadMore", at });
   const key = appending.work!.job!.key;
-  const draft = update(appending, { _tag: "ComposerChanged", action: { kind: "input", value: "transfer" }, at });
+  const draft = update(appending, {
+    _tag: "ComposerChanged",
+    action: { kind: "input", value: "transfer" },
+    at,
+  });
   const replacement = update(draft, { _tag: "Search", at });
   assert.equal(finish(replacement, reply([historical]), key), replacement);
   const results = finish(replacement, reply([older]));
@@ -65,37 +100,101 @@ test("a fresh search and a new session ignore stale append replies", () => {
 });
 
 test("settings apply immediately and only the latest save result updates the error", () => {
-  const settings = update(open(initial), { _tag: "Navigate", page: "settings", at });
+  const settings = update(open(initial), {
+    _tag: "Navigate",
+    page: "settings",
+    at,
+  });
   const changes = { layout: "Compact", windowSize: "large" } as const;
   const changed = update(settings, { _tag: "SettingsChanged", changes, at });
   assert.deepEqual(changed.preferences, { ...defaultPreferences, ...changes });
   assert.equal(open(changed).page, "logs");
-  const expanded = update(changed, { _tag: "ColumnVisibilityChanged", column: "player", visible: true, at });
-  assert.deepEqual(expanded.preferences.columns, [...defaultPreferences.columns, "player"]);
-  const failed = update(expanded, { _tag: "PreferencesSaved", saved: false, preferences: expanded.preferences, at });
+  const expanded = update(changed, {
+    _tag: "ColumnVisibilityChanged",
+    column: "player",
+    visible: true,
+    at,
+  });
+  assert.deepEqual(expanded.preferences.columns, [
+    ...defaultPreferences.columns,
+    "player",
+  ]);
+  const failed = update(expanded, {
+    _tag: "PreferencesSaved",
+    saved: false,
+    preferences: expanded.preferences,
+    at,
+  });
   assert.equal(failed.preferenceSaveFailed, true);
   assert.equal(failed.preferences, expanded.preferences);
   const reset = update(failed, { _tag: "RestoreDefaults", at });
   assert.deepEqual(reset.preferences, defaultPreferences);
-  assert.equal(update(reset, { _tag: "PreferencesSaved", saved: true, preferences: expanded.preferences, at }), reset);
-  const saved = update(reset, { _tag: "PreferencesSaved", saved: true, preferences: reset.preferences, at });
+  assert.equal(
+    update(reset, {
+      _tag: "PreferencesSaved",
+      saved: true,
+      preferences: expanded.preferences,
+      at,
+    }),
+    reset,
+  );
+  const saved = update(reset, {
+    _tag: "PreferencesSaved",
+    saved: true,
+    preferences: reset.preferences,
+    at,
+  });
   assert.equal(saved.preferenceSaveFailed, false);
 });
 
 test("the search bar combines a player filter and a typed SQL condition", () => {
   let model = open(initial);
-  for (const value of ["player:42", "WHERE level = 'warn' OR (level = 'error' AND origin = 'cloud')"]) {
-    model = update(model, { _tag: "ComposerChanged", action: { kind: "input", value }, at });
+  for (const value of [
+    "player:42",
+    "WHERE level = 'warn' OR (level = 'error' AND origin = 'cloud')",
+  ]) {
+    model = update(model, {
+      _tag: "ComposerChanged",
+      action: { kind: "input", value },
+      at,
+    });
     model = update(model, { _tag: "Search", at });
   }
   const job = model.work?.job;
   assert.equal(job?.kind, "query");
   if (job?.kind !== "query") throw new Error("Missing query");
-  assert.equal(matchesQuery({ ...recent, player_id: "42", level: "warn" }, job.input.filter), true);
-  assert.equal(matchesQuery({ ...historical, player_id: "42", level: "error" }, job.input.filter), true);
-  assert.equal(matchesQuery({ ...recent, player_id: "42", level: "error" }, job.input.filter), false);
-  assert.equal(matchesQuery({ ...historical, player_id: "12", level: "error" }, job.input.filter), false);
-  assert.throws(() => parseCondition("level = 'error') LIMIT 1"), /end of the query/);
+  assert.equal(
+    matchesQuery(
+      { ...recent, player_id: "42", level: "warn" },
+      job.input.filter,
+    ),
+    true,
+  );
+  assert.equal(
+    matchesQuery(
+      { ...historical, player_id: "42", level: "error" },
+      job.input.filter,
+    ),
+    true,
+  );
+  assert.equal(
+    matchesQuery(
+      { ...recent, player_id: "42", level: "error" },
+      job.input.filter,
+    ),
+    false,
+  );
+  assert.equal(
+    matchesQuery(
+      { ...historical, player_id: "12", level: "error" },
+      job.input.filter,
+    ),
+    false,
+  );
+  assert.throws(
+    () => parseCondition("level = 'error') LIMIT 1"),
+    /end of the query/,
+  );
 });
 
 test("the selected time range applies to committed filters and stays fixed while appending", () => {
@@ -103,29 +202,85 @@ test("the selected time range applies to committed filters and stays fixed while
   const first = opened.work?.job;
   assert.equal(first?.kind, "query");
   if (first?.kind !== "query") throw new Error("Missing query");
-  assert.equal(Date.parse(first.input.to) - Date.parse(first.input.from), 60 * 60_000);
-  const draft = update(opened, { _tag: "ComposerChanged", action: { kind: "input", value: "resource:inventory" }, at });
+  assert.equal(
+    Date.parse(first.input.to) - Date.parse(first.input.from),
+    60 * 60_000,
+  );
+  const draft = update(opened, {
+    _tag: "ComposerChanged",
+    action: { kind: "input", value: "resource:inventory" },
+    at,
+  });
   const filtered = update(draft, { _tag: "Search", at });
   const wider = update(filtered, { _tag: "RangeChanged", minutes: 360, at });
   const query = wider.work?.job;
   if (query?.kind !== "query") throw new Error("Missing range query");
-  assert.equal(Date.parse(query.input.to) - Date.parse(query.input.from), 360 * 60_000);
-  assert.equal(matchesQuery({ ...recent, resource: "inventory" }, query.input.filter), true);
-  assert.equal(matchesQuery({ ...recent, resource: "inventory-extra" }, query.input.filter), false);
-  const append = update(finish(wider, reply([recent], "older")), { _tag: "LoadMore", at: at + 20_000 });
+  assert.equal(
+    Date.parse(query.input.to) - Date.parse(query.input.from),
+    360 * 60_000,
+  );
+  assert.equal(
+    matchesQuery({ ...recent, resource: "inventory" }, query.input.filter),
+    true,
+  );
+  assert.equal(
+    matchesQuery(
+      { ...recent, resource: "inventory-extra" },
+      query.input.filter,
+    ),
+    false,
+  );
+  const append = update(finish(wider, reply([recent], "older")), {
+    _tag: "LoadMore",
+    at: at + 20_000,
+  });
   const continuation = append.work?.job;
   if (continuation?.kind !== "append") throw new Error("Missing continuation");
   assert.deepEqual(continuation.input, { ...query.input, cursor: "older" });
 });
 
 test("SQL comparisons, missing fields, and exclusions can be combined", () => {
-  const transfer = { ...recent, resource: "inventory", target_player_id: "87", message: "Item transferred" };
-  const filter = parseCondition("target_player_id BETWEEN 80 AND 90 AND message NOT LIKE '%rejected%' AND resource NOT IN ('garage', 'session')");
+  const transfer = {
+    ...recent,
+    resource: "inventory",
+    target_player_id: "87",
+    message: "Item transferred",
+  };
+  const filter = parseCondition(
+    "target_player_id BETWEEN 80 AND 90 AND message NOT LIKE '%rejected%' AND resource NOT IN ('garage', 'session')",
+  );
   assert.equal(matchesQuery(transfer, filter), true);
-  assert.equal(matchesQuery({ ...transfer, message: "Transfer rejected" }, filter), false);
-  assert.equal(matchesQuery({ ...transfer, target_player_id: "792" }, filter), false);
-  assert.equal(matchesQuery(recent, parseCondition("resource IS NULL AND target_player_id IS NULL")), true);
-  assert.equal(matchesQuery(recent, parseCondition("resource NOT IN ('garage')")), false);
-  assert.equal(matchesQuery(transfer, parseCondition("target_player_id >= 87 AND target_player_id < 88")), true);
-  assert.equal(matchesQuery(transfer, parseCondition("occurred_at >= '2026-12-02T13:00:00+01:00'")), true);
+  assert.equal(
+    matchesQuery({ ...transfer, message: "Transfer rejected" }, filter),
+    false,
+  );
+  assert.equal(
+    matchesQuery({ ...transfer, target_player_id: "792" }, filter),
+    false,
+  );
+  assert.equal(
+    matchesQuery(
+      recent,
+      parseCondition("resource IS NULL AND target_player_id IS NULL"),
+    ),
+    true,
+  );
+  assert.equal(
+    matchesQuery(recent, parseCondition("resource NOT IN ('garage')")),
+    false,
+  );
+  assert.equal(
+    matchesQuery(
+      transfer,
+      parseCondition("target_player_id >= 87 AND target_player_id < 88"),
+    ),
+    true,
+  );
+  assert.equal(
+    matchesQuery(
+      transfer,
+      parseCondition("occurred_at >= '2026-12-02T13:00:00+01:00'"),
+    ),
+    true,
+  );
 });
