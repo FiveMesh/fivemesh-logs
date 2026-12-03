@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { chromium } from "playwright";
+import { preview } from "vite";
+import { validateViewerQuery } from "../../src/server/query-validation.ts";
+
+const server = await preview({ mode: "nui", preview: { host: "127.0.0.1", port: 0 } });
+const url = `http://127.0.0.1:${server.httpServer.address().port}/`;
+const startedAt = Date.now() - 10_000;
+const identifiers = {
+  citizenid: "demo-character-42",
+  discord: "demo-discord-42",
+  fivem: "demo-fivem-42",
+  license: "demo-license-42-".padEnd(44, "x"),
+  license2: "demo-license-2-42-".padEnd(44, "x"),
+  steam: "demo-steam-42",
+};
+const events = Array.from({ length: 21 }, (_, index) => ({
+  event_id: `test_event_${index}`, level: index === 0 ? "warn" : "info", resource: "test_resource",
+  message: `NUI callback event ${index}`, event_type: "test.event", player_id: "42", target_player_id: "43",
+  occurred_at: new Date(startedAt - index * 1_000).toISOString(),
+  ingested_at: new Date(startedAt - index * 1_000).toISOString(), server_id: "demo-server",
+  trace_id: null, environment: "test",
+  data: index === 0 ? { player_name: "Server player" } : null,
+  player_identifiers: index === 0 ? identifiers : null,
+  target_player_identifiers: index === 0 ? identifiers : null,
+}));
+const calls = [];
+let browser;
+try {
+  browser = await chromium.launch({
+    channel: process.env.CHROMIUM_CHANNEL ?? "chrome", headless: true, ignoreDefaultArgs: ["--hide-scrollbars"],
+  });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 720 } });
+  page.setDefaultTimeout(10_000);
+  const errors = [];
+  const unexpectedRequests = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => { window.GetParentResourceName = () => "fivemesh-logs"; });
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const endpoint = new URL(request.url());
+    if (endpoint.origin === new URL(url).origin) return route.continue();
+    if (endpoint.origin !== "https://fivemesh-logs") {
+      unexpectedRequests.push(endpoint.origin);
+      return route.abort();
+    }
+    const operation = endpoint.pathname.slice(1);
+    const body = request.postDataJSON();
+    calls.push({ operation, body, at: performance.now() });
+    const respond = (json) => route.fulfill({ json, headers: { "Access-Control-Allow-Origin": "*" } });
+    if (operation === "ready") return respond({ success: true });
+    if (operation === "close") {
+      assert.deepEqual(body, {});
+      await respond({ success: true });
+      await page.evaluate(() => window.dispatchEvent(new MessageEvent("message", { data: { type: "close" } })));
+      return;
+    }
+    assert.equal(operation, "query");
+    const input = validateViewerQuery(body);
+    assert.equal(Date.parse(input.to) - Date.parse(input.from), 60 * 60_000);
+    const append = input.cursor === "older";
+    const filtered = input.resource || input.identifier;
+    const rows = filtered ? events.slice(0, 1) : append ? events.slice(20) : events.slice(0, input.limit);
+    const hasMore = !filtered && !append && input.limit < events.length;
+    return respond({ success: true, events: rows,
+      pagination: { hasMore, nextCursor: hasMore ? "older" : null }, range: { from: input.from, to: input.to },
+    });
+  });
+  const ready = page.waitForResponse("https://fivemesh-logs/ready");
+  await page.goto(url);
+  await ready;
+  assert.deepEqual(calls.map(({ operation }) => operation), ["ready"]);
+  assert.equal(await page.locator(".shell").count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Open viewer" }).count(), 0);
+  assert.deepEqual(await page.evaluate(() => [document.documentElement, document.body, document.getElementById("app")].map((node) => {
+    const style = getComputedStyle(node);
+    return [style.colorScheme, style.backgroundColor];
+  })), Array.from({ length: 3 }, () => ["normal", "rgba(0, 0, 0, 0)"]));
+  assert.equal(await page.locator('meta[name="color-scheme"]').count(), 0);
+  await page.evaluate(() => window.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({
+    type: "open", payload: { command: "fmlogs", ingestionDelaySeconds: { minimum: 60, maximum: 120 } },
+  }) })));
+  await page.getByRole("button", { name: "Inspect NUI callback event 0", exact: true }).waitFor();
+  assert.equal(await page.locator(".shell").evaluate((node) => getComputedStyle(node).colorScheme), "dark");
+  assert.equal(await page.getByLabel("Time range", { exact: true }).inputValue(), "60");
+  const scroller = page.getByRole("region", { name: "Search results" });
+  await scroller.hover();
+  await page.mouse.wheel(0, 2_000);
+  await page.getByRole("button", { name: "Inspect NUI callback event 20", exact: true }).waitFor();
+  const queries = calls.filter(({ operation }) => operation === "query");
+  assert.equal(queries.length, 2);
+  assert.equal(queries[0].body.limit, 20);
+  assert.equal(queries[1].body.cursor, "older");
+  assert.equal(queries[1].body.to, queries[0].body.to);
+  assert.ok(queries[1].at - queries[0].at >= 725);
+  const selected = page.getByRole("button", { name: "Inspect NUI callback event 0", exact: true });
+  await selected.click();
+  const inspector = page.getByRole("complementary", { name: "Event details" });
+  await inspector.getByText(/player_name/).waitFor();
+  assert.deepEqual(calls.map(({ operation }) => operation), ["ready", "query", "query"]);
+  const detailScroller = inspector.locator(".inspector-scroll");
+  assert.deepEqual(await scroller.evaluate((node) => ({
+    overflows: node.scrollHeight > node.clientHeight,
+    width: getComputedStyle(node, "::-webkit-scrollbar").width,
+    buttons: getComputedStyle(node, "::-webkit-scrollbar-button").display,
+    track: getComputedStyle(node, "::-webkit-scrollbar-track").backgroundColor,
+  })), { overflows: true, width: "8px", buttons: "none", track: "rgba(0, 0, 0, 0)" });
+  assert.deepEqual(await detailScroller.evaluate((node) => ({
+    overflows: node.scrollHeight > node.clientHeight,
+    gutter: node.offsetWidth - node.clientWidth,
+    scrollbar: getComputedStyle(node).scrollbarWidth,
+  })), { overflows: true, gutter: 0, scrollbar: "none" });
+  if (process.env.PREVIEW_SCREENSHOTS) {
+    await page.locator(".shell").screenshot({ path: join(process.env.PREVIEW_SCREENSHOTS, "nui-scrollbars.png") });
+  }
+  await detailScroller.hover();
+  await page.mouse.wheel(0, 200);
+  await page.waitForFunction(() => document.querySelector(".inspector-scroll").scrollTop > 0);
+  await detailScroller.press("Home");
+  await page.waitForFunction(() => document.querySelector(".inspector-scroll").scrollTop === 0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("complementary", { name: "Event details" }).waitFor({ state: "hidden" });
+  const search = page.getByRole("combobox", { name: "Search logs" });
+  const query = page.waitForRequest("https://fivemesh-logs/query");
+  await search.fill("identifier:license:test-key");
+  await search.press("Enter");
+  assert.deepEqual((await query).postDataJSON().identifier, { owner: "player", key: "license", value: "test-key" });
+  const closed = page.waitForRequest("https://fivemesh-logs/close");
+  await page.keyboard.press("Escape");
+  assert.deepEqual((await closed).postDataJSON(), {});
+  await page.locator(".shell").waitFor({ state: "hidden" });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(unexpectedRequests, []);
+  console.log("Verified the existing FiveM bridge contract, query validation, pagination, event details, scrolling, and close.");
+} finally {
+  await browser?.close();
+  await new Promise((resolve) => server.httpServer.close(resolve));
+}

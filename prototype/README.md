@@ -31,5 +31,9 @@ The installed bridge queries cloud logs and returns the event details with each 
 npm --prefix prototype run check
 npm --prefix prototype test
 npm --prefix prototype run build
+npm --prefix prototype run test:browser
 npm --prefix prototype run build:nui
+npm --prefix prototype run test:nui
 ```
+
+Both browser checks run on loopback with synthetic events. They cover search, scrolling, event details, and Settings persistence. The FiveM build check also validates callback bodies with the existing server validator. The checks use locally installed Chrome by default. Set `CHROMIUM_CHANNEL=msedge` to use Edge or `PREVIEW_SCREENSHOTS` to save screenshots in an existing directory.
