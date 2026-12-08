@@ -1,5 +1,8 @@
 import type {
+  LogsDetailResult,
   LogsQueryResult,
+  LogsSource,
+  ViewerCapabilities,
   ViewerCloseMessage,
   ViewerOpenMessage,
 } from "../shared/types";
@@ -12,9 +15,36 @@ type NuiMessage = ViewerOpenMessage | ViewerCloseMessage;
 export interface Transport {
   readonly nui?: boolean;
   ready(): void;
-  query(input: PreviewQuery, signal: AbortSignal): Promise<LogsQueryResult>;
+  /** Called with each open message, before the viewer resets. */
+  opened?(payload: ViewerOpenMessage["payload"]): void;
+  query(
+    input: PreviewQuery,
+    source: LogsSource,
+    signal: AbortSignal,
+  ): Promise<LogsQueryResult>;
+  detail?(
+    eventId: string,
+    source: "local" | "hybrid",
+    signal: AbortSignal,
+  ): Promise<LogsDetailResult>;
   close(): void;
   reopen?(): void;
+}
+
+const sources: readonly LogsSource[] = ["local", "cloud", "hybrid"];
+
+/** Accepts the capabilities of an open message, ignoring malformed values. */
+export function readCapabilities(value: unknown): ViewerCapabilities | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const capabilities = value as ViewerCapabilities;
+  if (
+    !Array.isArray(capabilities.sources) ||
+    !capabilities.sources.every((source) => sources.includes(source)) ||
+    (capabilities.defaultSource !== null &&
+      !capabilities.sources.includes(capabilities.defaultSource))
+  )
+    return undefined;
+  return capabilities;
 }
 
 export function createRunner(transport: Transport) {
@@ -24,7 +54,17 @@ export function createRunner(transport: Transport) {
     if (work.reopen) transport.reopen?.();
     const { job } = work;
     if (!job) return null;
-    const result = await transport.query(job.input, signal).catch(() => null);
+    if (job.kind === "detail") {
+      const result = transport.detail
+        ? await transport.detail(job.eventId, job.source, signal).catch(() => null)
+        : null;
+      return signal.aborted
+        ? null
+        : { _tag: "DetailFinished", key: job.key, result, at: Date.now() };
+    }
+    const result = await transport
+      .query(job.input, job.source, signal)
+      .catch(() => null);
     return signal.aborted
       ? null
       : { _tag: "Finished", key: job.key, result, at: Date.now() };
@@ -60,7 +100,13 @@ export function observeViewer(
       message.type === "open" &&
       typeof message.payload?.command === "string"
     ) {
-      send({ _tag: "Opened", at: Date.now() });
+      transport.opened?.(message.payload);
+      const capabilities = readCapabilities(message.payload.capabilities);
+      send({
+        _tag: "Opened",
+        ...(capabilities && { capabilities }),
+        at: Date.now(),
+      });
     } else if (message.type === "close") {
       imagePreviews.close();
       send({ _tag: "Closed", at: Date.now() });
@@ -75,10 +121,15 @@ export function observeViewer(
       document.querySelector(".image-preview[open]")
     )
       return;
+    event.preventDefault();
+    if (document.querySelector(".range-button[aria-expanded='true']")) {
+      send({ _tag: "RangeMenu", open: false, at: Date.now() });
+      document.querySelector<HTMLElement>(".range-button")?.focus();
+      return;
+    }
     const selected =
       document.querySelector<HTMLElement>("[data-selected-id]")?.dataset
         .selectedId;
-    event.preventDefault();
     if (selected) {
       const focused = document.activeElement;
       send({ _tag: "HideDetail", at: Date.now() });
@@ -97,6 +148,14 @@ export function observeViewer(
         }),
       );
     } else send({ _tag: "CloseRequested", at: Date.now() });
+  }
+  function dismissRangeMenu(event: Event) {
+    if (
+      event.target instanceof Element &&
+      !event.target.closest("[data-range-picker]") &&
+      document.querySelector(".range-button[aria-expanded='true']")
+    )
+      send({ _tag: "RangeMenu", open: false, at: Date.now() });
   }
   function dismissSuggestions(event: Event) {
     if (
@@ -219,6 +278,8 @@ export function observeViewer(
   window.addEventListener("message", receive);
   document.addEventListener("keydown", escape);
   document.addEventListener("pointerdown", dismissSuggestions);
+  document.addEventListener("pointerdown", dismissRangeMenu);
+  document.addEventListener("focusin", dismissRangeMenu);
   document.addEventListener("focusin", dismissSuggestions);
   document.addEventListener("mousedown", keepComposerFocus);
   document.addEventListener("click", focusComposer, true);
@@ -232,6 +293,8 @@ export function observeViewer(
     window.removeEventListener("message", receive);
     document.removeEventListener("keydown", escape);
     document.removeEventListener("pointerdown", dismissSuggestions);
+    document.removeEventListener("pointerdown", dismissRangeMenu);
+    document.removeEventListener("focusin", dismissRangeMenu);
     document.removeEventListener("focusin", dismissSuggestions);
     document.removeEventListener("mousedown", keepComposerFocus);
     document.removeEventListener("click", focusComposer, true);

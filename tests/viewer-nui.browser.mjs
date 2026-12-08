@@ -41,6 +41,7 @@ const events = Array.from({ length: 21 }, (_, index) => ({
   player_identifiers: index === 0 ? identifiers : null,
   target_player_identifiers: index === 0 ? identifiers : null,
 }));
+const session = "00000000-0000-4000-8000-000000000042";
 const calls = [];
 let browser;
 try {
@@ -83,7 +84,7 @@ try {
       route.fulfill({ json, headers: { "Access-Control-Allow-Origin": "*" } });
     if (operation === "ready") return respond({ success: true });
     if (operation === "close") {
-      assert.deepEqual(body, {});
+      assert.deepEqual(body, { session });
       await respond({ success: true });
       await page.evaluate(() =>
         window.dispatchEvent(
@@ -92,8 +93,17 @@ try {
       );
       return;
     }
+    if (operation === "cancel") {
+      // The viewer cancels a superseded search on the server.
+      assert.equal(body.session, session);
+      assert.match(body.key, /^[a-z0-9]{1,16}$/);
+      return respond({ success: true });
+    }
     assert.equal(operation, "query");
-    const input = validateViewerQuery(body);
+    assert.equal(body.session, session);
+    assert.equal(body.source, "cloud");
+    assert.match(body.key, /^[a-z0-9]{1,16}$/);
+    const input = validateViewerQuery(body.input);
     assert.equal(Date.parse(input.to) - Date.parse(input.from), 60 * 60_000);
     const append = input.cursor === "older";
     const filtered = input.resource || input.identifier;
@@ -136,19 +146,25 @@ try {
     Array.from({ length: 3 }, () => ["normal", "rgba(0, 0, 0, 0)"]),
   );
   assert.equal(await page.locator('meta[name="color-scheme"]').count(), 0);
-  await page.evaluate(() =>
+  await page.evaluate((session) =>
     window.dispatchEvent(
       new MessageEvent("message", {
         data: JSON.stringify({
           type: "open",
           payload: {
             command: "fmlogs",
-            ingestionDelaySeconds: { minimum: 60, maximum: 120 },
+            session,
+            capabilities: {
+              offline: false,
+              defaultSource: "cloud",
+              sources: ["cloud"],
+              local: null,
+            },
           },
         }),
       }),
     ),
-  );
+  session);
   await page
     .getByRole("button", { name: "Inspect NUI callback event 0", exact: true })
     .waitFor();
@@ -159,7 +175,9 @@ try {
     "dark",
   );
   assert.equal(
-    await page.getByLabel("Time range", { exact: true }).inputValue(),
+    await page
+      .getByRole("button", { name: "Time range", exact: true })
+      .getAttribute("data-lookback"),
     "60",
   );
   const scroller = page.getByRole("region", { name: "Search results" });
@@ -170,9 +188,9 @@ try {
     .waitFor();
   const queries = calls.filter(({ operation }) => operation === "query");
   assert.equal(queries.length, 2);
-  assert.equal(queries[0].body.limit, 20);
-  assert.equal(queries[1].body.cursor, "older");
-  assert.equal(queries[1].body.to, queries[0].body.to);
+  assert.equal(queries[0].body.input.limit, 20);
+  assert.equal(queries[1].body.input.cursor, "older");
+  assert.equal(queries[1].body.input.to, queries[0].body.input.to);
   assert.ok(queries[1].at - queries[0].at >= 725);
   const selected = page.getByRole("button", {
     name: "Inspect NUI callback event 0",
@@ -247,14 +265,14 @@ try {
   const query = page.waitForRequest("https://fivemesh-logs/query");
   await search.fill("identifier:license:test-key");
   await search.press("Enter");
-  assert.deepEqual((await query).postDataJSON().identifier, {
+  assert.deepEqual((await query).postDataJSON().input.identifier, {
     owner: "player",
     key: "license",
     value: "test-key",
   });
   const closed = page.waitForRequest("https://fivemesh-logs/close");
   await page.keyboard.press("Escape");
-  assert.deepEqual((await closed).postDataJSON(), {});
+  assert.deepEqual((await closed).postDataJSON(), { session });
   await page.locator(".shell").waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpectedRequests, []);

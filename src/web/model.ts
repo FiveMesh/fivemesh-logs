@@ -1,4 +1,10 @@
-import type { LogsQueryResult } from "../shared/types";
+import type {
+  LogsDetailResult,
+  LogsQueryResult,
+  LogsQuerySuccess,
+  LogsSource,
+  ViewerCapabilities,
+} from "../shared/types";
 import type { PreviewQuery } from "./advanced-query.ts";
 import {
   commitEntry,
@@ -26,17 +32,62 @@ export const timeRanges = [
   [60, "Last hour"],
   [180, "Last 3 hours"],
   [360, "Last 6 hours"],
+  [720, "Last 12 hours"],
   [1_440, "Last 24 hours"],
+  [4_320, "Last 3 days"],
   [10_080, "Last 7 days"],
 ] as const;
+/** Short form shown on the closed picker. */
+export const rangeShortLabels: Record<Lookback, string> = {
+  15: "15m", 60: "1h", 180: "3h", 360: "6h", 720: "12h", 1_440: "24h", 4_320: "3d", 10_080: "7d",
+};
 type Lookback = (typeof timeRanges)[number][0];
 export function isLookback(value: number): value is Lookback {
   return timeRanges.some(([minutes]) => minutes === value);
 }
 const BATCH_SIZE = 20;
 
-type Query = { kind: "query" | "append"; input: PreviewQuery };
-export type Job = Query & { key: number };
+type Query = { kind: "query" | "append"; input: PreviewQuery; source: LogsSource };
+type DetailRequest = { kind: "detail"; eventId: string; source: "local" | "hybrid" };
+export type Job = (Query | DetailRequest) & { key: number };
+
+/** Older SDKs and the browser preview only offer Cloud. */
+export const cloudOnly: ViewerCapabilities = {
+  offline: false,
+  defaultSource: "cloud",
+  sources: ["cloud"],
+  local: null,
+};
+
+export const sourceLabels: Record<LogsSource, string> = {
+  hybrid: "Hybrid",
+  local: "Local server",
+  cloud: "FiveMesh Cloud",
+};
+
+/** The widest range the selected source can serve. Local is bounded by its retention. */
+export function maxLookback(model: Pick<Model, "source" | "capabilities">): number {
+  return model.source === "local"
+    ? Math.max(model.capabilities.local?.maxAgeMinutes ?? Infinity, timeRanges[0][0])
+    : Infinity;
+}
+
+/** Time ranges the selected source can serve. */
+export function availableRanges(model: Pick<Model, "source" | "capabilities">) {
+  const maximum = maxLookback(model);
+  return timeRanges.filter(([minutes]) => minutes <= maximum);
+}
+
+function clampLookback(model: Model): Model {
+  const ranges = availableRanges(model);
+  if (ranges.some(([minutes]) => minutes === model.lookback)) return model;
+  return { ...model, lookback: ranges[ranges.length - 1]![0] };
+}
+
+export type DetailState =
+  | { status: "idle" | "loading" }
+  | { status: "loaded"; event: PreviewLog }
+  | { status: "failed"; error: string };
 export type Work = {
   key: number;
   job: Job | null;
@@ -47,13 +98,21 @@ export type Work = {
 export type Message =
   | {
       _tag:
-        | "Opened"
         | "Closed"
         | "CloseRequested"
         | "ReopenRequested"
         | "HideDetail"
         | "RestoreDefaults";
       at: number;
+    }
+  | { _tag: "Opened"; capabilities?: ViewerCapabilities; at: number }
+  | { _tag: "SourceChanged"; source: LogsSource; at: number }
+  | { _tag: "LoadDetail"; at: number }
+  | {
+      _tag: "DetailFinished";
+      key: number;
+      at: number;
+      result: LogsDetailResult | null;
     }
   | { _tag: "Navigate"; page: PageName; at: number }
   | {
@@ -75,6 +134,7 @@ export type Message =
     }
   | { _tag: "ComposerChanged"; action: ComposerAction; at: number }
   | { _tag: "RangeChanged"; minutes: Lookback; at: number }
+  | { _tag: "RangeMenu"; open: boolean; at: number }
   | { _tag: "Inspect"; event: PreviewLog; at: number }
   | { _tag: "Search" | "Retry" | "LoadMore"; at: number }
   | {
@@ -92,6 +152,9 @@ export type Model = {
   preferenceSaveFailed: boolean;
   composer: Composer;
   lookback: Lookback;
+  rangeMenu: boolean;
+  capabilities: ViewerCapabilities;
+  source: LogsSource;
   sequence: number;
   work: Work | null;
   search: {
@@ -101,8 +164,11 @@ export type Model = {
     error: string | null;
     retry: Query | null;
     version: number;
+    notice: string | null;
+    alert: string | null;
   };
   detail: PreviewLog | null;
+  detailState: DetailState;
 };
 
 export const initial: Model = {
@@ -113,6 +179,9 @@ export const initial: Model = {
   preferenceSaveFailed: false,
   composer: initialComposer,
   lookback: DEFAULT_LOOKBACK_MINUTES,
+  rangeMenu: false,
+  capabilities: cloudOnly,
+  source: "cloud",
   sequence: 0,
   work: null,
   search: {
@@ -122,8 +191,11 @@ export const initial: Model = {
     error: null,
     retry: null,
     version: 0,
+    notice: null,
+    alert: null,
   },
   detail: null,
+  detailState: { status: "idle" },
 };
 
 export function searchContext(model: Model): SearchContext {
@@ -142,7 +214,7 @@ function stop(model: Model, close = false): Model {
   };
 }
 
-function read(model: Model, request: Query): Model {
+function read(model: Model, request: Query | DetailRequest): Model {
   if (!model.open) return model;
   const key = model.sequence + 1;
   return { ...model, sequence: key, work: { key, job: { ...request, key } } };
@@ -160,22 +232,96 @@ function search(model: Model, at: number): Model {
     {
       ...model,
       detail: null,
+      detailState: { status: "idle" },
       search: {
         ...model.search,
         input: null,
         next: null,
         error: null,
         retry: null,
+        notice: null,
+    alert: null,
       },
     },
-    { kind: "query", input },
+    { kind: "query", input, source: model.source },
   );
+}
+
+/** Local and Hybrid searches return summaries; the full event is fetched on inspection. */
+function detailSource(model: Model, event: PreviewLog): "local" | "hybrid" | null {
+  if (model.source === "local") return "local";
+  if (model.source === "hybrid") return event.origin === "cloud" ? "hybrid" : "local";
+  return null;
+}
+
+function inspect(model: Model): Model {
+  const event = model.detail;
+  const source = event && detailSource(model, event);
+  if (!event || !source) return { ...model, detailState: { status: "idle" } };
+  if (model.work?.job) return { ...model, detailState: { status: "idle" } };
+  return read(
+    { ...model, detailState: { status: "loading" } },
+    { kind: "detail", eventId: event.event_id, source },
+  );
+}
+
+const DAY_MS = 86_400_000;
+function formatTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleString(undefined, {
+        dateStyle: Date.now() - date.getTime() > DAY_MS ? "medium" : undefined,
+        timeStyle: "short",
+      });
+}
+
+/** A blocking problem with SQLite storage, shown as an error above the results. */
+export function storageAlert(result: LogsQuerySuccess): string | null {
+  const persistence = result.local?.persistence;
+  if (persistence?.state !== "unavailable") return null;
+  return persistence.code === "FORBIDDEN"
+    ? "The Viewer is not allowed to read SQLite history. Add `add_ace resource.fivemesh-logs fivemesh.logs.query allow` to server.cfg and restart. Only the newest events kept in memory are shown."
+    : "SQLite storage is unavailable, so only the newest events kept in memory are shown. Check that fivemesh-logs-storage is started, then search again.";
+}
+
+/** Plain-language coverage of a Local or Hybrid result, or null when complete. */
+export function coverageNotice(result: LogsQuerySuccess): string | null {
+  const messages: string[] = [];
+  const hybrid = result.hybrid;
+  if (hybrid?.cloud?.state === "observed" && hybrid.cloud.retentionClipped)
+    messages.push("Your plan's Cloud retention covers only part of this range.");
+  if (hybrid?.cloud?.state === "failed" || hybrid?.historical === "failed")
+    messages.push("Older Cloud history could not be loaded. Search again to retry.");
+  const local = result.local;
+  if (local) {
+    if (local.search !== "complete")
+      messages.push(
+        local.search === "scan_limit"
+          ? "The local search reached its scan limit."
+          : "The local search reached its time limit.",
+      );
+    if (local.persistence?.continuationBlocked)
+      messages.push("Search again when SQLite is available to keep browsing.");
+    if (local.coverage.includes("before_startup") && !hybrid)
+      messages.push(`Events before ${formatTime(local.initializedAt)} may be missing.`);
+    if (local.coverage.includes("age_expired") && !hybrid)
+      messages.push(`Events before ${formatTime(local.retentionCutoff)} are outside local retention.`);
+    else if (local.coverage.includes("persistent_retention") && !hybrid)
+      messages.push("Part of this range is outside SQLite retention.");
+    if (local.coverage.includes("capacity_evicted"))
+      messages.push("Some events in this range were evicted to stay within local limits.");
+    if (local.coverage.includes("admission_dropped"))
+      messages.push("Some events in this range were dropped by the local store.");
+  }
+  return messages.length ? messages.join(" ") : null;
 }
 
 function enterPage(model: Model, page: PageName, at: number): Model {
   const next = stop({
     ...model,
     page,
+    rangeMenu: false,
     detail: null,
     composer: updateComposer(model.composer, { kind: "dismiss" }),
   });
@@ -197,7 +343,7 @@ function finish(
   message: Extract<Message, { _tag: "Finished" }>,
 ): Model {
   const job = model.work?.job;
-  if (!job || job.key !== message.key) return model;
+  if (!job || job.key !== message.key || job.kind === "detail") return model;
   const { result } = message;
   const search = !result?.success
     ? {
@@ -206,7 +352,7 @@ function finish(
           result?.success === false
             ? result.error.message
             : "Logs could not be loaded.",
-        retry: { kind: job.kind, input: job.input },
+        retry: { kind: job.kind, input: job.input, source: job.source },
       }
     : {
         rows: mergeRows(
@@ -221,27 +367,88 @@ function finish(
         error: null,
         retry: null,
         version: job.kind === "query" ? job.key : model.search.version,
+        notice: coverageNotice(result),
+        alert: storageAlert(result),
       };
   return { ...model, search, work: null };
+}
+
+function finishDetail(
+  model: Model,
+  message: Extract<Message, { _tag: "DetailFinished" }>,
+): Model {
+  const job = model.work?.job;
+  if (!job || job.key !== message.key || job.kind !== "detail") return model;
+  const { result } = message;
+  const current = model.detail;
+  if (!current || current.event_id !== job.eventId) return { ...model, work: null };
+  if (!result?.success)
+    return {
+      ...model,
+      work: null,
+      detailState: {
+        status: "failed",
+        error: result?.success === false ? result.error.message : "Could not load the event details.",
+      },
+    };
+  if (result.event.occurred_at !== current.occurred_at)
+    return {
+      ...model,
+      work: null,
+      detailState: {
+        status: "failed",
+        error: "This event changed. Search again to view its current details.",
+      },
+    };
+  return {
+    ...model,
+    work: null,
+    detailState: {
+      status: "loaded",
+      event: {
+        ...current,
+        ...result.event,
+        ...(current.origin && { origin: current.origin }),
+        ingested_at: current.ingested_at,
+      },
+    },
+  };
 }
 
 export function update(model: Model, message: Message): Model {
   const { at } = message;
   const active = model.work?.job;
   switch (message._tag) {
-    case "Opened":
+    case "Opened": {
+      const capabilities = message.capabilities ?? cloudOnly;
+      const source = capabilities.defaultSource ?? capabilities.sources[0] ?? "cloud";
       return enterPage(
-        {
+        clampLookback({
           ...initial,
           inGame: model.inGame,
           sequence: model.sequence,
           preferences: model.preferences,
           preferenceSaveFailed: model.preferenceSaveFailed,
+          capabilities,
+          source,
           open: true,
-        },
+        }),
         "logs",
         at,
       );
+    }
+    case "SourceChanged":
+      return model.open &&
+        model.source !== message.source &&
+        model.capabilities.sources.includes(message.source)
+        ? search(clampLookback({ ...model, source: message.source }), at)
+        : model;
+    case "LoadDetail":
+      return model.detail && model.detailState.status !== "loading"
+        ? inspect(model)
+        : model;
+    case "DetailFinished":
+      return finishDetail(model, message);
     case "CloseRequested":
     case "Closed":
       return stop(
@@ -299,8 +506,15 @@ export function update(model: Model, message: Message): Model {
         ? search(next, at)
         : next;
     }
-    case "RangeChanged":
-      return search({ ...model, lookback: message.minutes }, at);
+    case "RangeMenu":
+      return model.rangeMenu === message.open ? model : { ...model, rangeMenu: message.open };
+    case "RangeChanged": {
+      const closed = { ...model, rangeMenu: false };
+      return message.minutes === model.lookback ||
+        !availableRanges(model).some(([minutes]) => minutes === message.minutes)
+        ? closed
+        : search({ ...closed, lookback: message.minutes }, at);
+    }
     case "Search": {
       const current = model.composer;
       const composer = commitEntry(current);
@@ -337,17 +551,22 @@ export function update(model: Model, message: Message): Model {
       return read(model, {
         kind: "append",
         input: { ...model.search.input, cursor: model.search.next },
+        source: model.source,
       });
-    case "Inspect":
-      return {
-        ...model,
-        detail:
-          model.detail?.event_id === message.event.event_id
-            ? null
-            : message.event,
-      };
+    case "Inspect": {
+      if (model.detail?.event_id === message.event.event_id)
+        return { ...model, detail: null, detailState: { status: "idle" } };
+      // A detail request in flight belongs to the previous selection.
+      const base =
+        active?.kind === "detail"
+          ? stop({ ...model, detail: message.event })
+          : { ...model, detail: message.event };
+      return inspect(base);
+    }
     case "HideDetail":
-      return { ...model, detail: null };
+      return active?.kind === "detail"
+        ? stop({ ...model, detail: null, detailState: { status: "idle" } })
+        : { ...model, detail: null, detailState: { status: "idle" } };
     case "Finished":
       return finish(model, message);
   }

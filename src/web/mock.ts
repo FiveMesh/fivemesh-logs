@@ -304,7 +304,18 @@ export function createMockTransport(): Transport {
       type: "open",
       payload: {
         command: "fmlogs",
-        ingestionDelaySeconds: { minimum: 0, maximum: 0 },
+        session: "00000000-0000-4000-8000-000000000000",
+        capabilities: {
+          offline: false,
+          defaultSource: "hybrid",
+          sources: ["hybrid", "local", "cloud"],
+          local: {
+            asyncDetail: true,
+            defaultQueryMinutes: 60,
+            maxAgeMinutes: 360,
+            maxPageSize: 100,
+          },
+        },
       },
     };
     window.postMessage(data, location.origin);
@@ -333,7 +344,14 @@ export function createMockTransport(): Transport {
       visible = false;
       window.postMessage({ type: "close" }, location.origin);
     },
-    async query(input) {
+    async detail(eventId) {
+      await sleep(80);
+      const event = events.find((item) => item.event_id === eventId);
+      return event
+        ? { success: true, source: "local", event }
+        : failure("LOGS_EVENT_UNAVAILABLE", "The event is no longer retained.");
+    },
+    async query(input, source) {
       if (!visible)
         return failure("VIEWER_CLOSED", "Open the Logs viewer to search.");
       const cursor = input.cursor ? cursors.get(input.cursor) : undefined;
@@ -353,6 +371,7 @@ export function createMockTransport(): Transport {
               event.occurred_at < cursor.occurredAt ||
               (event.occurred_at === cursor.occurredAt &&
                 event.event_id.localeCompare(cursor.eventId) < 0)) &&
+            (source === "hybrid" || (event.origin ?? "cloud") === source) &&
             matchesQuery(event, input.filter),
         )
         .sort(newestFirst);
@@ -361,7 +380,11 @@ export function createMockTransport(): Transport {
       await sleep(140);
       return {
         success: true,
-        events: batch,
+        // Local and Hybrid return summaries; the inspector loads the full event.
+        events:
+          source === "cloud"
+            ? batch
+            : batch.map((event) => ({ ...event, data: null })),
         range: { from, to },
         pagination: { hasMore: next !== null, nextCursor: next },
       } satisfies LogsQuerySuccess;

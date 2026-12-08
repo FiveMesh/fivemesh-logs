@@ -1,12 +1,12 @@
 # FiveMesh Logs for FiveM
 
 FiveMesh Logs is an in-game staff viewer for logs produced by your FiveM
-server. Authorized staff open it with a command, search the same source
-connected in FiveMesh, inspect player identifiers and structured event data,
-and load older results by scrolling.
+server. Authorized staff open it with a command, search FiveMesh Cloud, the
+SDK's local history, or both, inspect player identifiers and structured event
+data, and load older results by scrolling.
 
-The viewer uses `fivemesh-sdk` for all FiveMesh API calls. Server API Key
-setup requires SDK 0.1.6 or newer.
+The viewer uses `fivemesh-sdk` for all FiveMesh API calls. Cloud search works
+with SDK 0.1.6 or newer. Local and Hybrid search need SDK 0.2.0 or newer.
 
 ## Preview
 
@@ -57,12 +57,46 @@ ensure fivemesh-logs
 
 Staff with the ACE permission can open the viewer with `/fmlogs`.
 
+## Local and Hybrid Logs
+
+With SDK 0.2.0 the viewer follows the SDK's `logs.mode` in
+`fivemesh-sdk/config.json`. A **source** menu next to the page tabs appears
+when more than one source is available.
+
+- **Hybrid** is the default in Hybrid mode. Recent results come from the
+  server's local store, and older Cloud history fills the rest of the page.
+- **Local server** searches only the SDK's Memory and optional SQLite store.
+  Its time ranges stop at the configured local retention. It needs no
+  FiveMesh account.
+- **FiveMesh Cloud** searches only Cloud, within your plan's retention.
+
+Local and Hybrid lists carry summaries. Selecting an event loads its
+identifiers and structured data. When local coverage is incomplete, for
+example after a restart, a retention cutoff or while SQLite is unavailable, a
+note under the search bar says so. If SQLite storage is unavailable or the
+viewer lacks its grant, an error above the results says what to fix. Offline
+servers never load remote image previews.
+
+Local and Hybrid search need the matching `fivemesh-logs-storage` release, and
+the viewer needs access to local history:
+
+```cfg
+add_unsafe_worker_permission fivemesh-logs-storage
+add_ace resource.fivemesh-logs fivemesh.logs.query allow
+ensure fivemesh-logs-storage
+ensure fivemesh-sdk
+ensure fivemesh-logs
+```
+
+If you restart only the SDK, FXServer also stops the viewer. Run
+`ensure fivemesh-logs` once the SDK is back.
+
 ## Configuration
 
 | ConVar                         | Default              | Description                                                 |
 | ------------------------------ | -------------------- | ----------------------------------------------------------- |
 | `FIVEMESH_LOGS_VIEWER_COMMAND` | `fmlogs`             | In-game command used to open the viewer.                    |
-| `FIVEMESH_LOGS_VIEWER_ACE`     | `fivemesh.logs.view` | ACE permission re-checked when opening and on every search. |
+| `FIVEMESH_LOGS_VIEWER_ACE`     | `fivemesh.logs.view` | ACE permission checked at open, request start and reply.    |
 
 Set these ConVars before `ensure fivemesh-logs`.
 
@@ -80,12 +114,11 @@ add_ace group.logs_staff fivemesh.logs.view allow
 A Developer API Key used by the viewer needs `logs:read`. If the SDK also
 uses the key to ingest Logs, grant it `logs:write` as well. A server-specific
 Developer key already identifies its server. A global Developer key requires
-`FIVEMESH_SERVER_ID` set to the server's cfx.re join code.
+`serverId` in `fivemesh-sdk/config.json` set to the server's cfx.re join code
+(SDK 0.1.6 reads the legacy `FIVEMESH_SERVER_ID` ConVar instead).
 
 ```cfg
 set FIVEMESH_API_KEY "fm_live_..."
-# Global Developer keys also need the server's cfx.re join code.
-# set FIVEMESH_SERVER_ID "YOUR_CFX_JOIN_CODE"
 ```
 
 For split credentials, the SDK accepts `FIVEMESH_LOGS_API_KEY` for ingestion
@@ -99,9 +132,13 @@ a single Server API Key.
 - The client and NUI never receive the API key.
 - NUI requests cannot select a server, workspace, or billing owner.
 - The server validates every filter and rejects unknown fields.
-- ACE authorization is checked for every query, not only when the panel opens.
-- Only one query per player can run at a time, with a short per-player throttle.
-- Pagination cursors are opaque values created and verified by the FiveMesh API.
+- ACE authorization is checked on open, at request start and before sending
+  results or details to the requesting player.
+- The viewer allows one outstanding request per player and five globally.
+  Requests are throttled and tied to the current viewer session. Closing the
+  viewer or disconnecting cancels local work and suppresses obsolete replies.
+- Each source validates its own opaque pagination cursor. Local list results
+  omit identifiers and structured data, which the viewer fetches by event ID.
 
 The browser displays sensitive identifiers only inside an event's detail view.
 Grant the ACE permission only to staff who are authorized to view those values.

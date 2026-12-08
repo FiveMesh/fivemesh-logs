@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { LogsQueryResult, LogsQuerySuccess } from "../src/shared/types";
 import { matchesQuery, parseCondition } from "../src/web/advanced-query.ts";
-import { initial, update, type Model } from "../src/web/model.ts";
+import { availableRanges, coverageNotice, storageAlert, initial, update, type Model } from "../src/web/model.ts";
 import { defaultPreferences } from "../src/web/preferences.ts";
 import type { PreviewLog } from "../src/web/preview-log.ts";
 
@@ -283,4 +283,147 @@ test("SQL comparisons, missing fields, and exclusions can be combined", () => {
     ),
     true,
   );
+});
+
+const localCapabilities = {
+  offline: false,
+  defaultSource: "hybrid" as const,
+  sources: ["hybrid" as const, "local" as const, "cloud" as const],
+  local: { defaultQueryMinutes: 60, maxAgeMinutes: 180, maxPageSize: 100 },
+};
+
+test("opens on the SDK's default source and keeps Cloud for older bridges", () => {
+  const legacy = open(initial);
+  assert.equal(legacy.source, "cloud");
+  assert.equal(legacy.work?.job?.kind === "query" && legacy.work.job.source, "cloud");
+  const hybrid = update(initial, { _tag: "Opened", capabilities: localCapabilities, at });
+  assert.equal(hybrid.source, "hybrid");
+  assert.equal(hybrid.work?.job?.kind === "query" && hybrid.work.job.source, "hybrid");
+});
+
+test("switching to Local searches again within its retention", () => {
+  let model = update(initial, { _tag: "Opened", capabilities: localCapabilities, at });
+  model = update(model, { _tag: "RangeChanged", minutes: 10_080, at });
+  model = update(model, { _tag: "SourceChanged", source: "local", at });
+  assert.equal(model.source, "local");
+  assert.equal(model.lookback, 180);
+  const job = model.work?.job;
+  assert.equal(job?.kind, "query");
+  if (job?.kind === "query") {
+    assert.equal(job.source, "local");
+    assert.equal(Date.parse(job.input.to) - Date.parse(job.input.from), 180 * 60_000);
+  }
+  assert.equal(update(model, { _tag: "SourceChanged", source: "local", at }), model);
+});
+
+test("inspecting a Local summary loads and checks the full event", () => {
+  let model = update(initial, { _tag: "Opened", capabilities: localCapabilities, at });
+  model = finish(model, reply([recent, historical]));
+  model = update(model, { _tag: "Inspect", event: historical, at });
+  const job = model.work?.job;
+  assert.equal(model.detailState.status, "loading");
+  assert.equal(job?.kind === "detail" && job.source, "hybrid");
+  const full = { ...historical, data: { amount: 5 } };
+  model = update(model, {
+    _tag: "DetailFinished",
+    key: job!.key,
+    result: { success: true, source: "hybrid", event: full },
+    at,
+  });
+  assert.equal(model.work, null);
+  assert.deepEqual(
+    model.detailState.status === "loaded" && model.detailState.event.data,
+    { amount: 5 },
+  );
+
+  model = update(model, { _tag: "Inspect", event: recent, at });
+  const local = model.work!.job!;
+  assert.equal(local.kind === "detail" && local.source, "local");
+  model = update(model, {
+    _tag: "DetailFinished",
+    key: local.key,
+    result: { success: true, source: "local", event: { ...recent, occurred_at: new Date(at + 5).toISOString() } },
+    at,
+  });
+  assert.equal(model.detailState.status, "failed");
+});
+
+test("Local and Hybrid coverage gaps are shown with the results", () => {
+  let model = update(initial, { _tag: "Opened", capabilities: localCapabilities, at });
+  model = finish(model, {
+    ...reply([recent]),
+    local: {
+      version: 1,
+      search: "complete",
+      pageCursor: "page",
+      coverage: ["persistence_unavailable"],
+      initializedAt: new Date(at - 60_000).toISOString(),
+      retentionCutoff: new Date(at - 3_600_000).toISOString(),
+      persistence: { state: "unavailable", code: "STORAGE_UNAVAILABLE" },
+    },
+    hybrid: {
+      version: 2,
+      cutoff: new Date(at - 3_600_000).toISOString(),
+      pageCursor: "page",
+      phase: "cloud",
+      historical: "observed",
+      cloud: { state: "observed", range: { from: "a", to: "b" }, retentionClipped: true },
+    },
+  });
+  assert.match(model.search.notice ?? "", /Cloud retention covers only part/);
+  assert.match(model.search.alert ?? "", /SQLite storage is unavailable/);
+});
+
+test("a local store younger than the range does not show a notice", () => {
+  const result = {
+    ...reply([recent]),
+    local: {
+      version: 1,
+      search: "complete",
+      pageCursor: "page",
+      coverage: ["before_persistence"],
+      initializedAt: new Date(at - 60_000).toISOString(),
+      retentionCutoff: new Date(at - 3_600_000).toISOString(),
+    },
+  } as LogsQuerySuccess;
+  assert.equal(coverageNotice(result), null);
+});
+
+test("the range menu offers up to 7 days, bounded by Local retention", () => {
+  let model = update(initial, { _tag: "Opened", capabilities: localCapabilities, at });
+  assert.deepEqual(
+    availableRanges(model).map(([minutes]) => minutes),
+    [15, 60, 180, 360, 720, 1_440, 4_320, 10_080],
+  );
+  model = update(model, { _tag: "RangeMenu", open: true, at });
+  assert.equal(model.rangeMenu, true);
+  model = update(model, { _tag: "RangeChanged", minutes: 4_320, at });
+  assert.equal(model.rangeMenu, false);
+  assert.equal(model.lookback, 4_320);
+  const job = model.work?.job;
+  assert.equal(job?.kind === "query" && Date.parse(job.input.to) - Date.parse(job.input.from), 4_320 * 60_000);
+
+  const week = { ...localCapabilities, local: { ...localCapabilities.local, maxAgeMinutes: 10_080 } };
+  let local = update(initial, { _tag: "Opened", capabilities: { ...week, defaultSource: "local" as const }, at });
+  assert.equal(availableRanges(local).at(-1)?.[0], 10_080);
+  local = update(local, { _tag: "RangeChanged", minutes: 10_080, at });
+  assert.equal(local.lookback, 10_080);
+  const short = update(initial, { _tag: "Opened", capabilities: { ...localCapabilities, defaultSource: "local" as const }, at });
+  const before = short.work;
+  const refused = update(short, { _tag: "RangeChanged", minutes: 10_080, at });
+  assert.equal(refused.lookback, short.lookback);
+  assert.equal(refused.work, before);
+});
+
+test("a missing query grant names the ACE line to add", () => {
+  const result = {
+    ...reply([recent]),
+    local: {
+      version: 1, search: "complete", pageCursor: "page", coverage: ["persistence_unavailable"],
+      initializedAt: new Date(at).toISOString(), retentionCutoff: new Date(at).toISOString(),
+      persistence: { state: "unavailable", code: "FORBIDDEN" },
+    },
+  } as LogsQuerySuccess;
+  assert.match(storageAlert(result) ?? "", /add_ace resource\.fivemesh-logs fivemesh\.logs\.query allow/);
+  assert.equal(coverageNotice(result), null);
 });

@@ -3,8 +3,9 @@ import type { LogsEvent } from "../shared/types";
 export function dedupeLogEvents(events: LogsEvent[]): LogsEvent[] {
   const seen = new Set<string>();
   return events.filter((event) => {
-    if (!event.event_id || seen.has(event.event_id)) return false;
-    seen.add(event.event_id);
+    const key = JSON.stringify([event.server_id, event.event_id]);
+    if (!event.event_id || seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
 }

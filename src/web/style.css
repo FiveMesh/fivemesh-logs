@@ -274,6 +274,18 @@ input::placeholder {
   color: #efca93;
   font-size: 12px;
 }
+.storage-alert {
+  margin-bottom: 8px;
+  padding: 9px 11px;
+  border: 1px solid rgb(239 98 98 / 45%);
+  background: rgb(239 98 98 / 12%);
+  color: #f3b0b0;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.storage-alert button {
+  flex: 0 0 auto;
+}
 .scroll-end {
   height: 1px;
 }
@@ -831,6 +843,101 @@ input::placeholder {
   background: var(--canvas);
   font-size: 13px;
 }
+.range-control {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 auto;
+}
+.range-button {
+  min-width: 168px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.range-button:hover,
+.range-button[aria-expanded="true"] {
+  border-color: var(--focus);
+}
+.range-button:focus-visible {
+  outline: none;
+  border-color: var(--focus);
+}
+.range-value {
+  flex: 1;
+  text-align: left;
+  white-space: nowrap;
+}
+.range-button .icon:last-child {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  transition: transform 120ms ease;
+}
+.range-button[aria-expanded="true"] .icon:last-child {
+  transform: rotate(180deg);
+}
+.range-menu {
+  position: absolute;
+  inset: calc(100% + 8px) 0 auto auto;
+  display: flex;
+  flex-direction: column;
+  width: max(100%, 220px);
+  padding: 6px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: 0 12px 24px rgb(0 0 0 / 44%);
+}
+.range-menu[hidden] {
+  display: none;
+}
+.range-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.range-option:hover:not(:disabled),
+.range-option:focus-visible {
+  outline: none;
+  background: var(--selected);
+}
+.range-option[aria-selected="true"] {
+  background: var(--selected);
+}
+.range-option:disabled {
+  color: var(--muted);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.range-option code {
+  margin-left: auto;
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+.range-check {
+  display: inline-flex;
+  width: 14px;
+}
+.range-check .icon {
+  width: 14px;
+  height: 14px;
+}
+.range-note {
+  margin: 4px 0 0;
+  padding: 7px 9px 3px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+}
 .composer-toolbar .apply {
   height: var(--toolbar-control-height);
   padding-inline: 19px;
@@ -1195,4 +1302,28 @@ input::placeholder {
   .workbench {
     min-height: 330px;
   }
+}
+
+/* Local and Hybrid sources */
+.coverage-note {
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.detail-status {
+  margin: 8px 0;
+}
+
+
+.topbar .source-picker {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+.topbar .source-picker select {
+  font-size: 12px;
 }
