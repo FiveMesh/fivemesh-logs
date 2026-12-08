@@ -121,10 +121,15 @@ export function observeViewer(
       document.querySelector(".image-preview[open]")
     )
       return;
+    event.preventDefault();
+    if (document.querySelector(".range-button[aria-expanded='true']")) {
+      send({ _tag: "RangeMenu", open: false, at: Date.now() });
+      document.querySelector<HTMLElement>(".range-button")?.focus();
+      return;
+    }
     const selected =
       document.querySelector<HTMLElement>("[data-selected-id]")?.dataset
         .selectedId;
-    event.preventDefault();
     if (selected) {
       const focused = document.activeElement;
       send({ _tag: "HideDetail", at: Date.now() });
@@ -143,6 +148,14 @@ export function observeViewer(
         }),
       );
     } else send({ _tag: "CloseRequested", at: Date.now() });
+  }
+  function dismissRangeMenu(event: Event) {
+    if (
+      event.target instanceof Element &&
+      !event.target.closest("[data-range-picker]") &&
+      document.querySelector(".range-button[aria-expanded='true']")
+    )
+      send({ _tag: "RangeMenu", open: false, at: Date.now() });
   }
   function dismissSuggestions(event: Event) {
     if (
@@ -265,6 +278,8 @@ export function observeViewer(
   window.addEventListener("message", receive);
   document.addEventListener("keydown", escape);
   document.addEventListener("pointerdown", dismissSuggestions);
+  document.addEventListener("pointerdown", dismissRangeMenu);
+  document.addEventListener("focusin", dismissRangeMenu);
   document.addEventListener("focusin", dismissSuggestions);
   document.addEventListener("mousedown", keepComposerFocus);
   document.addEventListener("click", focusComposer, true);
@@ -278,6 +293,8 @@ export function observeViewer(
     window.removeEventListener("message", receive);
     document.removeEventListener("keydown", escape);
     document.removeEventListener("pointerdown", dismissSuggestions);
+    document.removeEventListener("pointerdown", dismissRangeMenu);
+    document.removeEventListener("focusin", dismissRangeMenu);
     document.removeEventListener("focusin", dismissSuggestions);
     document.removeEventListener("mousedown", keepComposerFocus);
     document.removeEventListener("click", focusComposer, true);

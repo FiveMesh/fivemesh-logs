@@ -175,7 +175,9 @@ try {
     "dark",
   );
   assert.equal(
-    await page.getByLabel("Time range", { exact: true }).inputValue(),
+    await page
+      .getByRole("button", { name: "Time range", exact: true })
+      .getAttribute("data-lookback"),
     "60",
   );
   const scroller = page.getByRole("region", { name: "Search results" });

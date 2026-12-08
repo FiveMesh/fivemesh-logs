@@ -32,9 +32,15 @@ export const timeRanges = [
   [60, "Last hour"],
   [180, "Last 3 hours"],
   [360, "Last 6 hours"],
+  [720, "Last 12 hours"],
   [1_440, "Last 24 hours"],
+  [4_320, "Last 3 days"],
   [10_080, "Last 7 days"],
 ] as const;
+/** Short form shown on the closed picker. */
+export const rangeShortLabels: Record<Lookback, string> = {
+  15: "15m", 60: "1h", 180: "3h", 360: "6h", 720: "12h", 1_440: "24h", 4_320: "3d", 10_080: "7d",
+};
 type Lookback = (typeof timeRanges)[number][0];
 export function isLookback(value: number): value is Lookback {
   return timeRanges.some(([minutes]) => minutes === value);
@@ -59,13 +65,17 @@ export const sourceLabels: Record<LogsSource, string> = {
   cloud: "FiveMesh Cloud",
 };
 
-/** Time ranges the selected source can serve. Local is bounded by its retention. */
+/** The widest range the selected source can serve. Local is bounded by its retention. */
+export function maxLookback(model: Pick<Model, "source" | "capabilities">): number {
+  return model.source === "local"
+    ? Math.max(model.capabilities.local?.maxAgeMinutes ?? Infinity, timeRanges[0][0])
+    : Infinity;
+}
+
+/** Time ranges the selected source can serve. */
 export function availableRanges(model: Pick<Model, "source" | "capabilities">) {
-  const maximum =
-    model.source === "local" ? model.capabilities.local?.maxAgeMinutes : undefined;
-  if (maximum === undefined) return timeRanges;
-  const ranges = timeRanges.filter(([minutes]) => minutes <= maximum);
-  return ranges.length ? ranges : timeRanges.slice(0, 1);
+  const maximum = maxLookback(model);
+  return timeRanges.filter(([minutes]) => minutes <= maximum);
 }
 
 function clampLookback(model: Model): Model {
@@ -124,6 +134,7 @@ export type Message =
     }
   | { _tag: "ComposerChanged"; action: ComposerAction; at: number }
   | { _tag: "RangeChanged"; minutes: Lookback; at: number }
+  | { _tag: "RangeMenu"; open: boolean; at: number }
   | { _tag: "Inspect"; event: PreviewLog; at: number }
   | { _tag: "Search" | "Retry" | "LoadMore"; at: number }
   | {
@@ -141,6 +152,7 @@ export type Model = {
   preferenceSaveFailed: boolean;
   composer: Composer;
   lookback: Lookback;
+  rangeMenu: boolean;
   capabilities: ViewerCapabilities;
   source: LogsSource;
   sequence: number;
@@ -166,6 +178,7 @@ export const initial: Model = {
   preferenceSaveFailed: false,
   composer: initialComposer,
   lookback: DEFAULT_LOOKBACK_MINUTES,
+  rangeMenu: false,
   capabilities: cloudOnly,
   source: "cloud",
   sequence: 0,
@@ -282,8 +295,6 @@ export function coverageNotice(result: LogsQuerySuccess): string | null {
       messages.push("Search again when SQLite is available to keep browsing.");
     if (local.coverage.includes("before_startup") && !hybrid)
       messages.push(`Events before ${formatTime(local.initializedAt)} may be missing.`);
-    if (local.coverage.includes("before_persistence"))
-      messages.push("Part of this range is before SQLite started recording.");
     if (local.coverage.includes("age_expired") && !hybrid)
       messages.push(`Events before ${formatTime(local.retentionCutoff)} are outside local retention.`);
     else if (local.coverage.includes("persistent_retention") && !hybrid)
@@ -300,6 +311,7 @@ function enterPage(model: Model, page: PageName, at: number): Model {
   const next = stop({
     ...model,
     page,
+    rangeMenu: false,
     detail: null,
     composer: updateComposer(model.composer, { kind: "dismiss" }),
   });
@@ -483,8 +495,15 @@ export function update(model: Model, message: Message): Model {
         ? search(next, at)
         : next;
     }
-    case "RangeChanged":
-      return search({ ...model, lookback: message.minutes }, at);
+    case "RangeMenu":
+      return model.rangeMenu === message.open ? model : { ...model, rangeMenu: message.open };
+    case "RangeChanged": {
+      const closed = { ...model, rangeMenu: false };
+      return message.minutes === model.lookback ||
+        !availableRanges(model).some(([minutes]) => minutes === message.minutes)
+        ? closed
+        : search({ ...closed, lookback: message.minutes }, at);
+    }
     case "Search": {
       const current = model.composer;
       const composer = commitEntry(current);

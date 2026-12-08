@@ -3,10 +3,11 @@ import { extractImageUrls } from "./image-urls.ts";
 import { highlightSql } from "./advanced-query.ts";
 import type { Html } from "@effect/ui/html";
 import {
-  availableRanges,
-  isLookback,
+  maxLookback,
+  rangeShortLabels,
+  sourceLabels as sources,
+  timeRanges,
   searchContext,
-  sourceLabels,
   type DetailState,
   type Message,
   type Model,
@@ -168,6 +169,8 @@ const iconPaths = {
   settings:
     "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
   restore: "M3 12a9 9 0 1 1 2.7 6.4M3 12V6m0 6h6",
+  chevron: "m6 9 6 6 6-6",
+  check: "m5 12 5 5 9-10",
 } as const;
 
 function icon(el: Element, name: keyof typeof iconPaths) {
@@ -629,29 +632,7 @@ function searchBar(el: Element, model: Model) {
           ),
         ),
       ),
-      el(
-        "label",
-        { class: "range-picker" },
-        icon(el, "clock"),
-        el(
-          "select",
-          {
-            attrs: { "aria-label": "Time range" },
-            value: String(model.lookback),
-            change: (value) => {
-              const minutes = Number(value);
-              return {
-                _tag: "RangeChanged",
-                minutes: isLookback(minutes) ? minutes : model.lookback,
-                at: now(),
-              };
-            },
-          },
-          ...availableRanges(model).map(([minutes, label]) =>
-            option(el, String(minutes), label),
-          ),
-        ),
-      ),
+      rangePicker(el, model),
       el(
         "button",
         { class: "primary apply", attrs: { type: "submit" } },
@@ -700,6 +681,83 @@ function showValue(el: Element, row: PreviewLog, column: Column) {
   }
 }
 
+function rangePicker(el: Element, model: Model) {
+  const open = model.rangeMenu;
+  const maximum = maxLookback(model);
+  const current = timeRanges.find(([minutes]) => minutes === model.lookback);
+  const limited = timeRanges.some(([minutes]) => minutes > maximum);
+  return el(
+    "div",
+    { class: "range-control", attrs: { "data-range-picker": "" } },
+    el(
+      "button",
+      {
+        class: "range-picker range-button",
+        attrs: {
+          type: "button",
+          "aria-label": "Time range",
+          title: current?.[1] ?? "Time range",
+          "aria-haspopup": "listbox",
+          "aria-expanded": String(open),
+          "aria-controls": "range-menu",
+          "data-lookback": String(model.lookback),
+        },
+        click: () => ({ _tag: "RangeMenu", open: !open, at: now() }),
+      },
+      icon(el, "clock"),
+      el("span", { class: "range-value" }, current?.[1] ?? rangeShortLabels[model.lookback]),
+      icon(el, "chevron"),
+    ),
+    el(
+      "div",
+      {
+        class: "range-menu",
+        attrs: {
+          id: "range-menu",
+          role: "listbox",
+          "aria-label": "Time range",
+          ...(!open && { hidden: "" }),
+        },
+      },
+      ...timeRanges.map(([minutes, label]) => {
+        const selected = minutes === model.lookback;
+        const unavailable = minutes > maximum;
+        return el(
+          "button",
+          {
+            key: `range-${minutes}`,
+            class: "range-option",
+            attrs: {
+              type: "button",
+              role: "option",
+              "aria-selected": String(selected),
+              ...(unavailable && { "aria-disabled": "true", title: "Beyond local retention" }),
+            },
+            disabled: unavailable,
+            click: () => ({ _tag: "RangeChanged", minutes, at: now() }),
+          },
+          el("span", { class: "range-check" }, selected ? icon(el, "check") : null),
+          el("span", null, label),
+          el("code", null, rangeShortLabels[minutes]),
+        );
+      }),
+      limited
+        ? el(
+            "p",
+            { class: "range-note" },
+            `Local history keeps ${formatSpan(maximum)}.`,
+          )
+        : null,
+    ),
+  );
+}
+
+function formatSpan(minutes: number) {
+  if (minutes % 1_440 === 0) return minutes === 1_440 ? "1 day" : `${minutes / 1_440} days`;
+  if (minutes % 60 === 0) return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
+  return `${minutes} minutes`;
+}
+
 function sourcePicker(el: Element, model: Model) {
   if (model.capabilities.sources.length < 2) return null;
   return el(
@@ -720,7 +778,7 @@ function sourcePicker(el: Element, model: Model) {
       },
       ...(["hybrid", "local", "cloud"] as const)
         .filter((source) => model.capabilities.sources.includes(source))
-        .map((source) => option(el, source, sourceLabels[source])),
+        .map((source) => option(el, source, sources[source])),
     ),
   );
 }
@@ -861,8 +919,9 @@ function logsPage(el: Element, model: Model) {
             detail,
             model.detailState,
             model.source !== "cloud",
-            // Offline and local-only servers never contact remote image hosts.
-            !model.capabilities.offline && !model.capabilities.localOnly,
+            // Offline servers never contact remote image hosts. Local mode only
+            // keeps logs off the Cloud, so previews work as they did in v1.
+            !model.capabilities.offline,
           )
         : null,
     ),

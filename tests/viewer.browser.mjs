@@ -44,7 +44,12 @@ try {
     name: "Clear search",
     exact: true,
   });
-  const range = page.getByLabel("Time range", { exact: true });
+  const range = page.getByRole("button", { name: "Time range", exact: true });
+  const rangeValue = () => range.getAttribute("data-lookback");
+  async function pickRange(label) {
+    await range.click();
+    await page.getByRole("option", { name: new RegExp(`^${label}`) }).click();
+  }
   const scroller = page.getByRole("region", {
     name: "Search results",
     exact: true,
@@ -125,10 +130,10 @@ try {
       .getAttribute("aria-current"),
     "page",
   );
-  assert.equal(await range.inputValue(), "60");
+  assert.equal(await rangeValue(), "60");
   assert.equal(await page.getByRole("main").locator("footer").count(), 0);
   const defaultVersion = await scroller.getAttribute("data-search-version");
-  await range.selectOption("180");
+  await pickRange("Last 3 hours");
   await page.waitForFunction(
     (previous) =>
       document.getElementById("log-scroll").dataset.searchVersion !== previous,
@@ -295,7 +300,7 @@ try {
   await event.check();
   await page.reload();
   await waitForResults();
-  assert.equal(await range.inputValue(), "60");
+  assert.equal(await rangeValue(), "60");
   await assertWindow(1440, 840);
   assert.deepEqual(await headings(), [
     "Time",
@@ -483,12 +488,12 @@ try {
   await search.fill("event-id:demo_cloud_000200");
   await search.press("Enter");
   await page.getByText("No matching events.", { exact: true }).waitFor();
-  await range.selectOption("360");
+  await pickRange("Last 6 hours");
   await page
     .getByRole("button", { name: /Inspect Cash deposit completed/ })
     .waitFor();
   assert.deepEqual(await ids(), ["demo_cloud_000200"]);
-  await range.selectOption("15");
+  await pickRange("Last 15 minutes");
   await page.getByText("No matching events.", { exact: true }).waitFor();
   await clearSearch.click();
   await waitForResults();

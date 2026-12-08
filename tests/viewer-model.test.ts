@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { LogsQueryResult, LogsQuerySuccess } from "../src/shared/types";
 import { matchesQuery, parseCondition } from "../src/web/advanced-query.ts";
-import { initial, update, type Model } from "../src/web/model.ts";
+import { availableRanges, coverageNotice, initial, update, type Model } from "../src/web/model.ts";
 import { defaultPreferences } from "../src/web/preferences.ts";
 import type { PreviewLog } from "../src/web/preview-log.ts";
 
@@ -371,4 +371,45 @@ test("Local and Hybrid coverage gaps are shown with the results", () => {
   });
   assert.match(model.search.notice ?? "", /Cloud retention covers only part/);
   assert.match(model.search.notice ?? "", /SQLite history is unavailable/);
+});
+
+test("a local store younger than the range does not show a notice", () => {
+  const result = {
+    ...reply([recent]),
+    local: {
+      version: 1,
+      search: "complete",
+      pageCursor: "page",
+      coverage: ["before_persistence"],
+      initializedAt: new Date(at - 60_000).toISOString(),
+      retentionCutoff: new Date(at - 3_600_000).toISOString(),
+    },
+  } as LogsQuerySuccess;
+  assert.equal(coverageNotice(result), null);
+});
+
+test("the range menu offers up to 7 days, bounded by Local retention", () => {
+  let model = update(initial, { _tag: "Opened", capabilities: localCapabilities, at });
+  assert.deepEqual(
+    availableRanges(model).map(([minutes]) => minutes),
+    [15, 60, 180, 360, 720, 1_440, 4_320, 10_080],
+  );
+  model = update(model, { _tag: "RangeMenu", open: true, at });
+  assert.equal(model.rangeMenu, true);
+  model = update(model, { _tag: "RangeChanged", minutes: 4_320, at });
+  assert.equal(model.rangeMenu, false);
+  assert.equal(model.lookback, 4_320);
+  const job = model.work?.job;
+  assert.equal(job?.kind === "query" && Date.parse(job.input.to) - Date.parse(job.input.from), 4_320 * 60_000);
+
+  const week = { ...localCapabilities, local: { ...localCapabilities.local, maxAgeMinutes: 10_080 } };
+  let local = update(initial, { _tag: "Opened", capabilities: { ...week, defaultSource: "local" as const }, at });
+  assert.equal(availableRanges(local).at(-1)?.[0], 10_080);
+  local = update(local, { _tag: "RangeChanged", minutes: 10_080, at });
+  assert.equal(local.lookback, 10_080);
+  const short = update(initial, { _tag: "Opened", capabilities: { ...localCapabilities, defaultSource: "local" as const }, at });
+  const before = short.work;
+  const refused = update(short, { _tag: "RangeChanged", minutes: 10_080, at });
+  assert.equal(refused.lookback, short.lookback);
+  assert.equal(refused.work, before);
 });
