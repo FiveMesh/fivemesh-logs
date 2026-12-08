@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { LogsQueryResult, LogsQuerySuccess } from "../src/shared/types";
 import { matchesQuery, parseCondition } from "../src/web/advanced-query.ts";
-import { availableRanges, coverageNotice, initial, update, type Model } from "../src/web/model.ts";
+import { availableRanges, coverageNotice, storageAlert, initial, update, type Model } from "../src/web/model.ts";
 import { defaultPreferences } from "../src/web/preferences.ts";
 import type { PreviewLog } from "../src/web/preview-log.ts";
 
@@ -359,6 +359,7 @@ test("Local and Hybrid coverage gaps are shown with the results", () => {
       coverage: ["persistence_unavailable"],
       initializedAt: new Date(at - 60_000).toISOString(),
       retentionCutoff: new Date(at - 3_600_000).toISOString(),
+      persistence: { state: "unavailable", code: "STORAGE_UNAVAILABLE" },
     },
     hybrid: {
       version: 2,
@@ -370,7 +371,7 @@ test("Local and Hybrid coverage gaps are shown with the results", () => {
     },
   });
   assert.match(model.search.notice ?? "", /Cloud retention covers only part/);
-  assert.match(model.search.notice ?? "", /SQLite history is unavailable/);
+  assert.match(model.search.alert ?? "", /SQLite storage is unavailable/);
 });
 
 test("a local store younger than the range does not show a notice", () => {
@@ -412,4 +413,17 @@ test("the range menu offers up to 7 days, bounded by Local retention", () => {
   const refused = update(short, { _tag: "RangeChanged", minutes: 10_080, at });
   assert.equal(refused.lookback, short.lookback);
   assert.equal(refused.work, before);
+});
+
+test("a missing query grant names the ACE line to add", () => {
+  const result = {
+    ...reply([recent]),
+    local: {
+      version: 1, search: "complete", pageCursor: "page", coverage: ["persistence_unavailable"],
+      initializedAt: new Date(at).toISOString(), retentionCutoff: new Date(at).toISOString(),
+      persistence: { state: "unavailable", code: "FORBIDDEN" },
+    },
+  } as LogsQuerySuccess;
+  assert.match(storageAlert(result) ?? "", /add_ace resource\.fivemesh-logs fivemesh\.logs\.query allow/);
+  assert.equal(coverageNotice(result), null);
 });

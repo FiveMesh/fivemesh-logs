@@ -794,6 +794,22 @@ function logsPage(el: Element, model: Model) {
     "section",
     { class: "result explorer-list" },
     searchBar(el, model),
+    search.alert && !search.error
+      ? el(
+          "div",
+          { class: "notice storage-alert", attrs: { role: "alert" } },
+          search.alert,
+          el(
+            "button",
+            {
+              class: "secondary",
+              attrs: { type: "button" },
+              click: () => ({ _tag: "Search", at: now() }),
+            },
+            "Search again",
+          ),
+        )
+      : null,
     search.notice && !search.error
       ? el(
           "p",

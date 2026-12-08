@@ -73,12 +73,12 @@ when more than one source is available.
 Local and Hybrid lists carry summaries. Selecting an event loads its
 identifiers and structured data. When local coverage is incomplete, for
 example after a restart, a retention cutoff or while SQLite is unavailable, a
-note under the search bar says so. Offline and local-only servers never load
-remote image previews.
+note under the search bar says so. If SQLite storage is unavailable or the
+viewer lacks its grant, an error above the results says what to fix. Offline
+servers never load remote image previews.
 
-To include SQLite history, install the matching `fivemesh-logs-storage`
-release, enable `logs.persistence.enabled` in the SDK configuration and grant
-the viewer access to local history:
+Local and Hybrid search need the matching `fivemesh-logs-storage` release, and
+the viewer needs access to local history:
 
 ```cfg
 add_unsafe_worker_permission fivemesh-logs-storage

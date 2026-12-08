@@ -274,6 +274,18 @@ input::placeholder {
   color: #efca93;
   font-size: 12px;
 }
+.storage-alert {
+  margin-bottom: 8px;
+  padding: 9px 11px;
+  border: 1px solid rgb(239 98 98 / 45%);
+  background: rgb(239 98 98 / 12%);
+  color: #f3b0b0;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.storage-alert button {
+  flex: 0 0 auto;
+}
 .scroll-end {
   height: 1px;
 }

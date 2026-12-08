@@ -165,6 +165,7 @@ export type Model = {
     retry: Query | null;
     version: number;
     notice: string | null;
+    alert: string | null;
   };
   detail: PreviewLog | null;
   detailState: DetailState;
@@ -191,6 +192,7 @@ export const initial: Model = {
     retry: null,
     version: 0,
     notice: null,
+    alert: null,
   },
   detail: null,
   detailState: { status: "idle" },
@@ -238,6 +240,7 @@ function search(model: Model, at: number): Model {
         error: null,
         retry: null,
         notice: null,
+    alert: null,
       },
     },
     { kind: "query", input, source: model.source },
@@ -273,6 +276,15 @@ function formatTime(value: string) {
       });
 }
 
+/** A blocking problem with SQLite storage, shown as an error above the results. */
+export function storageAlert(result: LogsQuerySuccess): string | null {
+  const persistence = result.local?.persistence;
+  if (persistence?.state !== "unavailable") return null;
+  return persistence.code === "FORBIDDEN"
+    ? "The Viewer is not allowed to read SQLite history. Add `add_ace resource.fivemesh-logs fivemesh.logs.query allow` to server.cfg and restart. Only the newest events kept in memory are shown."
+    : "SQLite storage is unavailable, so only the newest events kept in memory are shown. Check that fivemesh-logs-storage is started, then search again.";
+}
+
 /** Plain-language coverage of a Local or Hybrid result, or null when complete. */
 export function coverageNotice(result: LogsQuerySuccess): string | null {
   const messages: string[] = [];
@@ -289,8 +301,6 @@ export function coverageNotice(result: LogsQuerySuccess): string | null {
           ? "The local search reached its scan limit."
           : "The local search reached its time limit.",
       );
-    if (local.coverage.includes("persistence_unavailable"))
-      messages.push("SQLite history is unavailable. Showing results from memory.");
     if (local.persistence?.continuationBlocked)
       messages.push("Search again when SQLite is available to keep browsing.");
     if (local.coverage.includes("before_startup") && !hybrid)
@@ -358,6 +368,7 @@ function finish(
         retry: null,
         version: job.kind === "query" ? job.key : model.search.version,
         notice: coverageNotice(result),
+        alert: storageAlert(result),
       };
   return { ...model, search, work: null };
 }
