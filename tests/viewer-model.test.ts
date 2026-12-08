@@ -284,3 +284,91 @@ test("SQL comparisons, missing fields, and exclusions can be combined", () => {
     true,
   );
 });
+
+const localCapabilities = {
+  offline: false,
+  defaultSource: "hybrid" as const,
+  sources: ["hybrid" as const, "local" as const, "cloud" as const],
+  local: { defaultQueryMinutes: 60, maxAgeMinutes: 180, maxPageSize: 100 },
+};
+
+test("opens on the SDK's default source and keeps Cloud for older bridges", () => {
+  const legacy = open(initial);
+  assert.equal(legacy.source, "cloud");
+  assert.equal(legacy.work?.job?.kind === "query" && legacy.work.job.source, "cloud");
+  const hybrid = update(initial, { _tag: "Opened", capabilities: localCapabilities, at });
+  assert.equal(hybrid.source, "hybrid");
+  assert.equal(hybrid.work?.job?.kind === "query" && hybrid.work.job.source, "hybrid");
+});
+
+test("switching to Local searches again within its retention", () => {
+  let model = update(initial, { _tag: "Opened", capabilities: localCapabilities, at });
+  model = update(model, { _tag: "RangeChanged", minutes: 10_080, at });
+  model = update(model, { _tag: "SourceChanged", source: "local", at });
+  assert.equal(model.source, "local");
+  assert.equal(model.lookback, 180);
+  const job = model.work?.job;
+  assert.equal(job?.kind, "query");
+  if (job?.kind === "query") {
+    assert.equal(job.source, "local");
+    assert.equal(Date.parse(job.input.to) - Date.parse(job.input.from), 180 * 60_000);
+  }
+  assert.equal(update(model, { _tag: "SourceChanged", source: "local", at }), model);
+});
+
+test("inspecting a Local summary loads and checks the full event", () => {
+  let model = update(initial, { _tag: "Opened", capabilities: localCapabilities, at });
+  model = finish(model, reply([recent, historical]));
+  model = update(model, { _tag: "Inspect", event: historical, at });
+  const job = model.work?.job;
+  assert.equal(model.detailState.status, "loading");
+  assert.equal(job?.kind === "detail" && job.source, "hybrid");
+  const full = { ...historical, data: { amount: 5 } };
+  model = update(model, {
+    _tag: "DetailFinished",
+    key: job!.key,
+    result: { success: true, source: "hybrid", event: full },
+    at,
+  });
+  assert.equal(model.work, null);
+  assert.deepEqual(
+    model.detailState.status === "loaded" && model.detailState.event.data,
+    { amount: 5 },
+  );
+
+  model = update(model, { _tag: "Inspect", event: recent, at });
+  const local = model.work!.job!;
+  assert.equal(local.kind === "detail" && local.source, "local");
+  model = update(model, {
+    _tag: "DetailFinished",
+    key: local.key,
+    result: { success: true, source: "local", event: { ...recent, occurred_at: new Date(at + 5).toISOString() } },
+    at,
+  });
+  assert.equal(model.detailState.status, "failed");
+});
+
+test("Local and Hybrid coverage gaps are shown with the results", () => {
+  let model = update(initial, { _tag: "Opened", capabilities: localCapabilities, at });
+  model = finish(model, {
+    ...reply([recent]),
+    local: {
+      version: 1,
+      search: "complete",
+      pageCursor: "page",
+      coverage: ["persistence_unavailable"],
+      initializedAt: new Date(at - 60_000).toISOString(),
+      retentionCutoff: new Date(at - 3_600_000).toISOString(),
+    },
+    hybrid: {
+      version: 2,
+      cutoff: new Date(at - 3_600_000).toISOString(),
+      pageCursor: "page",
+      phase: "cloud",
+      historical: "observed",
+      cloud: { state: "observed", range: { from: "a", to: "b" }, retentionClipped: true },
+    },
+  });
+  assert.match(model.search.notice ?? "", /Cloud retention covers only part/);
+  assert.match(model.search.notice ?? "", /SQLite history is unavailable/);
+});

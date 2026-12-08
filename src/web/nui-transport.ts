@@ -1,6 +1,8 @@
 import type {
+  LogsDetailResult,
   LogsLevel,
   LogsQueryResult,
+  LogsSource,
   ViewerQueryInput,
 } from "../shared/types";
 import {
@@ -46,6 +48,7 @@ function planQuery(query: PreviewQuery) {
         if (term.field === "event_type") request.eventType ??= value;
         if (term.field === "resource") request.resource ??= value;
         if (term.field === "player_id") request.playerId ??= value;
+        if (term.field === "target_player_id") request.targetPlayerId ??= value;
       }
     }
     residual.push(term);
@@ -60,9 +63,11 @@ export function createNuiTransport(): Transport {
   const resource = hostWindow.GetParentResourceName?.();
   let queue = Promise.resolve();
   let nextQueryAt = 0;
+  let session: string | null = null;
+  let requests = 0;
 
   async function post<A>(
-    route: "ready" | "close" | "query",
+    route: "ready" | "close" | "query" | "history" | "detail" | "cancel",
     body: object = {},
   ): Promise<A> {
     if (!resource) throw new Error("The FiveM NUI bridge is unavailable.");
@@ -75,19 +80,36 @@ export function createNuiTransport(): Transport {
     return (await response.json()) as A;
   }
 
-  // Keep the queue occupied until the server replies, even if the viewer has moved on.
-  function queryOnce(
-    input: ViewerQueryInput,
+  /*
+   * The client bridge serves one request at a time. Keep the queue occupied
+   * until the server replies, even if the viewer has moved on, and cancel the
+   * server-side work when the viewer abandons it.
+   */
+  function send<A>(
+    route: "query" | "history" | "detail",
+    source: LogsSource,
+    input: unknown,
     signal: AbortSignal,
-  ): Promise<LogsQueryResult> {
+    paced: boolean,
+  ): Promise<A> {
     const run = queue.then(async () => {
       signal.throwIfAborted();
-      const delay = nextQueryAt - performance.now();
-      if (delay > 0)
-        await new Promise<void>((resolve) => setTimeout(resolve, delay));
-      signal.throwIfAborted();
-      nextQueryAt = performance.now() + QUERY_INTERVAL_MS;
-      return post<LogsQueryResult>("query", input);
+      if (paced) {
+        const delay = nextQueryAt - performance.now();
+        if (delay > 0)
+          await new Promise<void>((resolve) => setTimeout(resolve, delay));
+        signal.throwIfAborted();
+        nextQueryAt = performance.now() + QUERY_INTERVAL_MS;
+      }
+      const key = `r${(++requests).toString(36)}`;
+      const cancel = () =>
+        void post("cancel", { session, key }).catch(() => undefined);
+      signal.addEventListener("abort", cancel, { once: true });
+      try {
+        return await post<A>(route, { session, source, key, input });
+      } finally {
+        signal.removeEventListener("abort", cancel);
+      }
     });
     queue = run.then(
       () => undefined,
@@ -96,15 +118,49 @@ export function createNuiTransport(): Transport {
     return run;
   }
 
+  async function queryOnce(
+    input: ViewerQueryInput,
+    source: LogsSource,
+    signal: AbortSignal,
+  ): Promise<LogsQueryResult> {
+    const first = await send<LogsQueryResult>("query", source, input, signal, true);
+    const cursor = first.success && first.hybrid?.historical === "pending"
+      ? first.pagination.nextCursor
+      : null;
+    if (!first.success || !cursor) return first;
+    // Hybrid returned the recent Local rows; fill the rest of the page from Cloud.
+    const history = await send<LogsQueryResult>(
+      "history", "hybrid", { ...input, cursor }, signal, false,
+    ).catch(() => null);
+    if (!history?.success) {
+      return { ...first, hybrid: { ...first.hybrid!, historical: "failed" } };
+    }
+    const seen = new Set(first.events.map((event) => event.event_id));
+    return {
+      ...history,
+      events: [
+        ...first.events,
+        ...history.events.filter((event) => !seen.has(event.event_id)),
+      ],
+    };
+  }
+
   return {
     nui: true,
     ready() {
       void post("ready").catch(() => undefined);
     },
-    close() {
-      void post("close").catch(() => undefined);
+    opened(payload) {
+      session = payload.session ?? null;
     },
-    async query(input, signal) {
+    close() {
+      void post("close", { session }).catch(() => undefined);
+      session = null;
+    },
+    async detail(eventId, source, signal) {
+      return send<LogsDetailResult>("detail", source, eventId, signal, false);
+    },
+    async query(input, source, signal) {
       let plan: ReturnType<typeof planQuery>;
       try {
         plan = planQuery(input);
@@ -120,11 +176,13 @@ export function createNuiTransport(): Transport {
           },
         };
       }
-      const result = await queryOnce(plan.request, signal);
+      // Only Local filters on the exact target server-side; others match it below.
+      if (source !== "local") delete plan.request.targetPlayerId;
+      const result = await queryOnce(plan.request, source, signal);
       if (!result.success) return result;
       const events = result.events.map((event) => ({
         ...event,
-        origin: "cloud" as const,
+        origin: event.origin ?? (source === "local" ? ("local" as const) : ("cloud" as const)),
       }));
       return {
         ...result,

@@ -6,7 +6,7 @@ node_version "22"
 
 author "FiveMesh"
 description "Secure in-game FiveMesh Logs viewer for server staff"
-version "0.2.0"
+version "0.3.0"
 
 dependency "fivemesh-sdk"
 

@@ -1196,3 +1196,27 @@ input::placeholder {
     min-height: 330px;
   }
 }
+
+/* Local and Hybrid sources */
+.coverage-note {
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.detail-status {
+  margin: 8px 0;
+}
+
+
+.topbar .source-picker {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+.topbar .source-picker select {
+  font-size: 12px;
+}

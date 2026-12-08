@@ -67,7 +67,7 @@ try {
   }
   async function assertToolbarHeight(height) {
     const controls = page.locator(
-      ".composer-bar, .range-picker, .composer-toolbar .apply",
+      ".composer-bar, .composer-toolbar .range-picker, .composer-toolbar .apply",
     );
     assert.deepEqual(
       await controls.evaluateAll((nodes) =>

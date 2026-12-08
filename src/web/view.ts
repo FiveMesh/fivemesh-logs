@@ -3,12 +3,15 @@ import { extractImageUrls } from "./image-urls.ts";
 import { highlightSql } from "./advanced-query.ts";
 import type { Html } from "@effect/ui/html";
 import {
+  availableRanges,
   isLookback,
   searchContext,
-  timeRanges,
+  sourceLabels,
+  type DetailState,
   type Message,
   type Model,
 } from "./model.ts";
+import type { LogsSource } from "../shared/types";
 import { searchFields, suggestions, type ComposerAction } from "./composer.ts";
 import {
   columns,
@@ -644,7 +647,7 @@ function searchBar(el: Element, model: Model) {
               };
             },
           },
-          ...timeRanges.map(([minutes, label]) =>
+          ...availableRanges(model).map(([minutes, label]) =>
             option(el, String(minutes), label),
           ),
         ),
@@ -697,6 +700,31 @@ function showValue(el: Element, row: PreviewLog, column: Column) {
   }
 }
 
+function sourcePicker(el: Element, model: Model) {
+  if (model.capabilities.sources.length < 2) return null;
+  return el(
+    "label",
+    { class: "range-picker source-picker" },
+    el(
+      "select",
+      {
+        attrs: { "aria-label": "Logs source" },
+        value: model.source,
+        change: (value) => ({
+          _tag: "SourceChanged",
+          source: model.capabilities.sources.includes(value as LogsSource)
+            ? (value as LogsSource)
+            : model.source,
+          at: now(),
+        }),
+      },
+      ...(["hybrid", "local", "cloud"] as const)
+        .filter((source) => model.capabilities.sources.includes(source))
+        .map((source) => option(el, source, sourceLabels[source])),
+    ),
+  );
+}
+
 function logsPage(el: Element, model: Model) {
   const { detail, search } = model;
   const active = model.work?.job;
@@ -708,6 +736,13 @@ function logsPage(el: Element, model: Model) {
     "section",
     { class: "result explorer-list" },
     searchBar(el, model),
+    search.notice && !search.error
+      ? el(
+          "p",
+          { class: "coverage-note", attrs: { role: "status" } },
+          search.notice,
+        )
+      : null,
     search.error
       ? el(
           "div",
@@ -820,18 +855,62 @@ function logsPage(el: Element, model: Model) {
       "div",
       { class: detail ? "workbench has-detail" : "workbench" },
       content,
-      detail ? detailPane(el, detail) : null,
+      detail
+        ? detailPane(
+            el,
+            detail,
+            model.detailState,
+            model.source !== "cloud",
+            // Offline and local-only servers never contact remote image hosts.
+            !model.capabilities.offline && !model.capabilities.localOnly,
+          )
+        : null,
     ),
   );
 }
 
-function detailPane(el: Element, event: PreviewLog) {
+function detailStatus(el: Element, state: DetailState) {
+  if (state.status === "loading")
+    return el(
+      "p",
+      { class: "detail-status muted", attrs: { role: "status" } },
+      "Loading full details…",
+    );
+  if (state.status === "loaded") return null;
+  return el(
+    "div",
+    { class: "detail-status notice", attrs: { role: "status" } },
+    state.status === "failed"
+      ? state.error
+      : "Structured data and identifiers load on request.",
+    el(
+      "button",
+      {
+        class: "secondary",
+        attrs: { type: "button" },
+        click: () => ({ _tag: "LoadDetail", at: now() }),
+      },
+      state.status === "failed" ? "Retry" : "Load details",
+    ),
+  );
+}
+
+function detailPane(
+  el: Element,
+  summary: PreviewLog,
+  state: DetailState,
+  summaries: boolean,
+  remoteImages: boolean,
+) {
+  const event = state.status === "loaded" ? state.event : summary;
+  // Cloud rows carry the whole event; Local and Hybrid rows are summaries.
+  const needsDetail = summaries && state.status !== "loaded";
   const data =
     event.data &&
     `{ ${Object.entries(event.data)
       .map(([key, value]) => `${JSON.stringify(key)}: ${JSON.stringify(value)}`)
       .join(", ")} }`;
-  const images = extractImageUrls(event.data);
+  const images = remoteImages ? extractImageUrls(event.data) : [];
   const field = (label: string, value: string | null) =>
     el(
       "div",
@@ -881,6 +960,7 @@ function detailPane(el: Element, event: PreviewLog) {
       "div",
       { class: "inspector-scroll", attrs: { tabindex: "0" } },
       el("p", { class: "detail-message" }, event.message),
+      needsDetail ? detailStatus(el, state) : null,
       el("dl", { class: "detail-source" }, field("Event", event.event_type)),
       data
         ? el(
@@ -1012,6 +1092,7 @@ export function viewer(h: Html.H<Message>, model: Model) {
           ),
         ),
       ),
+      model.page === "logs" ? sourcePicker(el, model) : null,
     ),
     model.page === "settings" ? settingsPage(el, model) : logsPage(el, model),
   );

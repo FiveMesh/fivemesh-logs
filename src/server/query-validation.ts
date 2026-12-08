@@ -34,6 +34,7 @@ export function validateViewerQuery(
     "resource",
     "message",
     "playerId",
+    "targetPlayerId",
     "identifier",
     "cursor",
     "limit",
@@ -72,14 +73,16 @@ export function validateViewerQuery(
   const resource = optionalString(input.resource, "resource", 256);
   const message = optionalString(input.message, "message", 512);
   const playerId = optionalString(input.playerId, "playerId", 128);
+  const targetPlayerId = optionalString(input.targetPlayerId, "targetPlayerId", 128);
   const identifier = validateIdentifier(input.identifier);
-  const cursor = optionalString(input.cursor, "cursor", 2_048);
+  const cursor = optionalString(input.cursor, "cursor", 4_096);
 
   if (level) query.level = level;
   if (eventType) query.eventType = eventType;
   if (resource) query.resource = resource;
   if (message) query.message = message;
   if (playerId) query.playerId = playerId;
+  if (targetPlayerId) query.targetPlayerId = targetPlayerId;
   if (identifier) query.identifier = identifier;
   if (cursor) query.cursor = cursor;
   return query;

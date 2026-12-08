@@ -16,6 +16,7 @@ test("accepts the public filter contract without tenant fields", () => {
         to: "2026-08-05T12:00:00.000Z",
         level: "error",
         playerId: "42",
+        targetPlayerId: "43",
         identifier: {
           owner: "player",
           key: "discord",
@@ -30,6 +31,7 @@ test("accepts the public filter contract without tenant fields", () => {
       to: "2026-08-05T12:00:00.000Z",
       level: "error",
       playerId: "42",
+      targetPlayerId: "43",
       identifier: {
         owner: "player",
         key: "discord",

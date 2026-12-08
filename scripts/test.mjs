@@ -1,24 +1,26 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { build } from "esbuild";
 
 const outputDirectory = await mkdtemp(join(tmpdir(), "fivemesh-logs-tests-"));
-const outputFile = join(outputDirectory, "query-validation.test.mjs");
 
 try {
+  const testFiles = (await readdir("tests")).filter((file) => file.endsWith(".test.ts") && file !== "viewer-model.test.ts").sort();
   await build({
     bundle: true,
-    entryPoints: ["tests/query-validation.test.ts"],
+    entryPoints: testFiles.map((file) => join("tests", file)),
     format: "esm",
     logLevel: "silent",
-    outfile: outputFile,
+    outdir: outputDirectory,
+    outExtension: { ".js": ".mjs" },
     platform: "node",
     target: ["node20"],
   });
-  const result = spawnSync(process.execPath, ["--test", outputFile], {
+  const outputFiles = testFiles.map((file) => join(outputDirectory, file.replace(/\.ts$/, ".mjs")));
+  const result = spawnSync(process.execPath, ["--test", ...outputFiles], {
     stdio: "inherit",
   });
   process.exitCode = result.status ?? 1;
